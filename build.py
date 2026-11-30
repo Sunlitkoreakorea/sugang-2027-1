@@ -23,6 +23,7 @@ NOTE_RULES = [
     (r'^2022$', lambda m: '2022 교육과정'),
     (r'^가칭$', lambda m: '가칭'),
     (r'기초 수강생만', lambda m: 'R&E 기초 수강생만'),
+    (r'추후 (.+?) 수요조사 탈락한 블록에 개설', lambda m: f'{m.group(1)} 안 열리는 블록에 개설'),
 ]
 
 # 과목 분야 (위에서부터 먼저 맞는 것)
@@ -106,7 +107,18 @@ for row in cells[:hi]:
     for c in row:
         k, v = fill_key(c), clean(c.value)
         if k and v:
-            legend[k] = 'new' if '신규' in v else 'chg' if ('변경' in v or '수정' in v) else None
+            legend[k] = ('del' if '삭제' in v else 'new' if '신규' in v
+                         else 'chg' if ('변경' in v or '수정' in v) else None)
+
+# 처음 받은 1차 목록(기준). 색만 칠해지고 화살표가 없는 '변경 있음' 행이 무엇이 바뀌었는지 알아내는 데 쓴다.
+BASE = HERE / 'raw' / '2027-1_1차.xlsx'
+base = {}
+if BASE.exists() and BASE.resolve() != src.resolve():
+    for r in list(openpyxl.load_workbook(BASE, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True))[1:]:
+        if not r or r[5] is None:
+            continue
+        bn, bt = split_name(r[5])
+        base[(tuple(int(x) for x in re.findall(r'\d', str(r[2]))), clean(r[3]), bn)] = (int(r[4]), [x[0] for x in bt], people(r[6], r[7]))
 
 
 def split_arrow(v):
@@ -138,16 +150,29 @@ for row in cells[hi + 1:]:
         chg.append(f'{olds[3]}에서 옮김')
     if olds[4]:
         chg.append(f'{olds[4]}→{c}학점')
-    for i, nm in ((0, '년도'), (1, '학기'), (2, '학년'), (5, '과목명'), (6, '교사'), (7, '교사')):
+    if olds[5]:
+        chg.append(f'{split_name(olds[5])[0]}에서 바뀜')
+    for i, nm in ((0, '년도'), (1, '학기'), (2, '학년'), (6, '선생님'), (7, '선생님')):
         if olds[i]:
             chg.append(f'{nm} 바뀜')
-    if status == 'new':
+    grades = [int(x) for x in re.findall(r'\d', str(g))]
+    if status == 'del':
+        chg = ['블록 삭제']
+    elif status == 'new':
         chg = ['새 과목']
     elif status == 'chg' and not chg:
-        chg = ['바뀜']
+        old = base.get((tuple(grades), clean(b), name))
+        if old:
+            oc, ot, op = old
+            if oc != int(c):
+                chg.append(f'{oc}→{c}학점')
+            if ot != [x[0] for x in tags]:
+                chg.append('개설 조건 추가' if not ot else '개설 조건 바뀜')
+            if op != people(t1, t2):
+                chg.append('선생님 바뀜')
+        chg = chg or ['바뀜']
     if chg:
         changes.append(f'{g}/{clean(b)} {name}: {", ".join(chg)}')
-    grades = [int(x) for x in re.findall(r'\d', str(g))]
     data.append({
         'g': grades,
         'b': clean(b),
@@ -157,13 +182,19 @@ for row in cells[hi + 1:]:
         'x': tags,
         'a': area or 'research',
         **({'d': chg} if chg else {}),
+        **({'del': 1} if status == 'del' else {}),
+        **({'on': split_name(olds[5])[0]} if olds[5] else {}),   # 바뀌기 전 이름 (저장된 선택 다시 잡기용)
+        '_st': status,
     })
 
 # 새로 추가된 행인데 같은 과목이 다른 블록에 이미 있으면 '새 과목' 대신 '○○에 추가'
 for d in data:
-    if d.get('d') == ['새 과목'] and any(o is not d and o['n'] == d['n'] and set(o['g']) & set(d['g']) for o in data):
+    if d.get('d') == ['새 과목'] and any(o is not d and o['_st'] not in ('new', 'del') and o['n'] == d['n'] and set(o['g']) & set(d['g']) for o in data):
         d['d'] = [f"{d['b']}에 추가"]
         changes.append(f"{d['g']}/{d['b']} {d['n']}: 같은 과목이 다른 블록에 있어 '{d['b']}에 추가'로 표시")
+
+for d in data:
+    d.pop('_st', None)
 
 for line in changes:
     print('  바뀐 과목:', line)

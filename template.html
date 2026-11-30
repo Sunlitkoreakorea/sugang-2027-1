@@ -96,6 +96,10 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 .row.has-pick .tile:not(.on):hover,.row.has-pick .tile:not(.on):focus-visible{opacity:1}
 .tile.taken,.row.has-pick .tile.taken{opacity:.3}
 .tile.taken:hover{opacity:.85}
+.tile.del{background:transparent;box-shadow:inset 0 0 0 1px var(--line);cursor:default}
+.tile.del:hover{background:transparent}
+.tile.del .nm,.tile.del .who,.tile.del .cr{opacity:.5}
+.tile.del .nm{text-decoration:line-through;text-decoration-thickness:1px}
 .empty{color:var(--muted);padding:48px 0;text-align:center}
 
 /* 내 시간표 */
@@ -222,18 +226,20 @@ function blockSort(a, b) {
 }
 
 // 학년별 화면 자료 (블록 → 과목들), 서명 → 행
-const VIEW = {}, SIG = {};
+const VIEW = {}, SIG = {}, DEAD = {};
 for (const g of [1, 2, 3]) {
   const map = new Map();
-  SIG[g] = new Map();
+  SIG[g] = new Map(); DEAD[g] = new Map();
   for (const r of ROWS) {
     if (!r.g.includes(g)) continue;
-    if (!map.has(r.b)) map.set(r.b, []);
-    map.get(r.b).push(r);
+    if (!map.has(r.b)) map.set(r.b, { rows: [], gone: [] });
+    if (r.del) { map.get(r.b).gone.push(r); DEAD[g].set(r.sig, r); continue; }   // 수정본에서 '블록 삭제'된 행
+    map.get(r.b).rows.push(r);
     SIG[g].set(r.sig, r);
   }
   VIEW[g] = [...map.keys()].sort(blockSort).map(b => ({
-    b, rows: map.get(b).sort((x, y) => AREA_IDX[x.a] - AREA_IDX[y.a] || x.id - y.id)
+    b, gone: map.get(b).gone,
+    rows: map.get(b).rows.sort((x, y) => AREA_IDX[x.a] - AREA_IDX[y.a] || x.id - y.id)
   }));
 }
 
@@ -296,6 +302,7 @@ function gradHTML(G) {
       : `<div class="done">이번 학기까지 고르면 모두 충족</div>`);
 }
 
+const dropped = [];   // 블록이 삭제돼서 내 시간표에서 뺀 과목 (알림용)
 function picksFor(g) {
   if (!S.picks[g]) {            // 처음 여는 학년: 과목이 하나뿐인 블록은 미리 채움
     const p = {};
@@ -308,10 +315,14 @@ function picksFor(g) {
     if (!r) {   // 목록이 바뀌어 선생님 이름 등이 달라졌으면 같은 블록의 같은 과목으로 다시 잡는다
       const name = String(p[b]).split('|')[1];
       const blk = VIEW[g].find(x => x.b === b);
-      r = blk && blk.rows.find(x => x.n === name);
+      r = blk && (blk.rows.find(x => x.n === name) || blk.rows.find(x => x.on === name));
       if (r) { p[b] = r.sig; save(); }
     }
-    if (!r || r.b !== b) delete p[b];
+    if (!r || r.b !== b) {
+      const dead = DEAD[g].get(p[b]);
+      if (dead) dropped.push(`${dead.n} ${b}`);
+      delete p[b]; save();
+    }
   }
   return p;
 }
@@ -321,6 +332,17 @@ function matches(r, words) {
   if (!words.length) return true;
   const hay = (r.n + ' ' + r.t.join(' ') + ' ' + r.x.map(x => x[0]).join(' ') + ' ' + (r.d || []).join(' ')).toLowerCase();
   return words.every(w => hay.includes(w));
+}
+
+function goneHTML(r, blkB, offered) {
+  const also = [...(offered[r.k] || [])].filter(b => b !== blkB).sort(blockSort);
+  const tags = [...(r.d || []).map(s => `<em class="chg">${esc(s)}</em>`), ...r.x.map(([s, full]) => `<em title="${esc(full)}">${esc(s)}</em>`)];
+  return `<div class="tile del" style="--ac:var(--a-${r.a})" title="이 블록에서는 삭제됨">`
+    + `<span class="nm"><i class="dot"></i>${esc(r.n)}</span>`
+    + `<span class="cr">${r.c}<small>학점</small></span>`
+    + `<span class="who">${esc(r.t.join(', '))}</span>`
+    + (also.length ? `<span class="also" title="열리는 블록">${also.map(b => `<b>${b}</b>`).join('')}</span>` : '')
+    + `<span class="tags">${tags.join('')}</span></div>`;
 }
 
 function tileHTML(r, blkB, picked, takenAt, offered, short) {
@@ -364,10 +386,11 @@ function render() {
     total += blk.rows.length;
     const tiles = blk.rows.filter(r => matches(r, words)).map(r => tileHTML(r, blk.b, picked, takenAt, offered, G.short));
     shown += tiles.length;
-    if (!tiles.length) return '';
+    const gone = blk.gone.filter(r => matches(r, words)).map(r => goneHTML(r, blk.b, offered));
+    if (!tiles.length && !gone.length) return '';
     return `<div class="row${picked[blk.b] ? ' has-pick' : ''}" id="blk-${blk.b}">`
       + `<div class="code"><span>${blk.b}</span><small>${blk.rows.length}과목</small></div>`
-      + `<div class="tiles">${tiles.join('')}</div></div>`;
+      + `<div class="tiles">${tiles.join('')}${gone.join('')}</div></div>`;
   }).join('');
   $('board').innerHTML = html || `<p class="empty">맞는 과목이 없어요</p>`;
   $('cnt').textContent = (words.length || area) ? `${shown}/${total}` : '';
@@ -388,6 +411,7 @@ function render() {
     return r ? `<i class="on" style="--ac:var(--a-${r.a})" title="${blk.b}"></i>` : `<i title="${blk.b}"></i>`;
   }).join('');
   $('sum').textContent = sum;
+  if (dropped.length) { toast(`블록이 없어져서 뺐어요: ${dropped.join(', ')}`); dropped.length = 0; }
 }
 
 let toastT;
