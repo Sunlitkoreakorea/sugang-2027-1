@@ -100,6 +100,12 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 .row.has-pick .tile:not(.on):hover,.row.has-pick .tile:not(.on):focus-visible{opacity:1}
 .tile.taken,.row.has-pick .tile.taken{opacity:.3}
 .tile.taken:hover{opacity:.85}
+.tw{position:relative;display:grid;min-width:0}
+.tw>.tile{padding-right:40px}
+.lockbtn{position:absolute;top:6px;right:6px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--bg);opacity:.55;cursor:pointer;display:grid;place-items:center}
+.lockbtn:hover,.lockbtn:focus-visible{opacity:1}
+.lockbtn[aria-pressed="true"]{opacity:1;color:var(--accent)}
+.row.has-lock .tile:not(.on){cursor:not-allowed}
 .tile.del{background:transparent;box-shadow:inset 0 0 0 1px var(--line);cursor:default}
 .tile.del:hover{background:transparent}
 .tile.del .nm,.tile.del .who,.tile.del .cr{opacity:.5}
@@ -116,8 +122,12 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 .mine-sum{font-size:13px;color:var(--muted);white-space:nowrap}
 .mine-sum b{font-family:var(--mono);font-size:22px;color:var(--accent);font-weight:600;margin-right:2px;font-variant-numeric:tabular-nums}
 .mine-list{list-style:none;margin:0;padding:6px 8px;border-top:1px solid var(--line)}
-.mine-list button{width:100%;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:8px;align-items:baseline;border:0;background:transparent;padding:8px;border-radius:8px;text-align:left;cursor:pointer}
-.mine-list button:hover{background:var(--tile)}
+.mine-list li{display:flex;align-items:center;gap:2px}
+.mine-list .mgo{flex:1;min-width:0;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:8px;align-items:baseline;border:0;background:transparent;padding:8px;border-radius:8px;text-align:left;cursor:pointer}
+.mine-list .mgo:hover,.mine-list .mlock:hover{background:var(--tile)}
+.mine-list .mlock{flex:none;width:32px;height:32px;border:0;background:transparent;border-radius:8px;display:grid;place-items:center;color:var(--muted);cursor:pointer;opacity:.5}
+.mine-list li:hover .mlock,.mine-list .mlock:focus-visible{opacity:1}
+.mine-list .mlock[aria-pressed="true"]{color:var(--accent);opacity:1}
 .mb{font-family:var(--mono);font-weight:600;font-size:13px}
 .mn{font-weight:600;min-width:0;line-height:1.35}
 .mn small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
@@ -251,7 +261,8 @@ const store = {
   get() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } },
   set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} }
 };
-const S = Object.assign({ grade: 3, picks: {} }, store.get() || {});
+const S = Object.assign({ grade: 3, picks: {}, locks: {} }, store.get() || {});
+if (!S.locks || typeof S.locks !== 'object') S.locks = {};
 if (![1, 2, 3].includes(S.grade)) S.grade = 3;
 const fromHash = () => { const m = location.hash.match(/^#g([123])$/); return m ? +m[1] : null; };
 if (fromHash()) S.grade = fromHash();
@@ -328,7 +339,19 @@ function picksFor(g) {
       delete p[b]; save();
     }
   }
+  const lk = S.locks[g];
+  if (lk) for (const b in lk) if (!p[b]) delete lk[b];   // 과목이 빠진 블록의 고정은 같이 푼다
   return p;
+}
+const locksFor = g => (S.locks[g] ||= {});
+const LOCK_SVG = on => on
+  ? '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="7" width="10" height="7.5" rx="1.6" fill="currentColor"/><path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2" stroke="currentColor" stroke-width="1.7"/></svg>'
+  : '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3.7" y="7.6" width="8.6" height="6.3" rx="1.3" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 7.6V5a2.8 2.8 0 0 1 5.5-.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+function toggleLock(b) {
+  const g = S.grade, p = picksFor(g), lk = locksFor(g);
+  if (!p[b]) return;
+  if (lk[b]) { delete lk[b]; toast(`${b} 고정 풀었어요`); } else { lk[b] = 1; toast(`${b} 고정했어요`); }
+  save(); render();
 }
 
 function matches(r, words) {
@@ -349,7 +372,7 @@ function goneHTML(r, blkB, offered) {
     + `<span class="tags">${tags.join('')}</span></div>`;
 }
 
-function tileHTML(r, blkB, picked, takenAt, offered, short) {
+function tileHTML(r, blkB, picked, takenAt, offered, short, lockedB) {
   const on = picked[blkB] === r;
   const tb = takenAt[r.k];
   const taken = !on && tb && tb !== blkB;
@@ -358,20 +381,23 @@ function tileHTML(r, blkB, picked, takenAt, offered, short) {
   if (r.d) tags.unshift(...r.d.map(s => `<em class="chg" title="수정본에서 바뀐 곳">${esc(s)}</em>`));
   if (short && short.has(gradGroup(r)) && !on) tags.unshift(`<em class="need" title="${gradGroup(r)} 학점이 졸업 기준보다 모자람">졸업에 필요</em>`);
   if (r.g.length > 1) tags.push(`<em class="mix">${r.g.join(',')}학년</em>`);
-  return `<button class="tile${on ? ' on' : ''}${taken ? ' taken' : ''}" type="button" data-sig="${esc(r.sig)}" data-k="${esc(r.k)}" style="--ac:var(--a-${r.a})" aria-pressed="${on}">`
+  const btn = `<button class="tile${on ? ' on' : ''}${on && lockedB ? ' locked' : ''}${taken ? ' taken' : ''}" type="button" data-sig="${esc(r.sig)}" data-k="${esc(r.k)}" style="--ac:var(--a-${r.a})" aria-pressed="${on}">`
     + `<span class="nm"><i class="dot"></i>${esc(r.n)}</span>`
     + `<span class="cr">${r.c}<small>학점</small></span>`
     + `<span class="who">${esc(r.t.join(', '))}</span>`
     + (also.length ? `<span class="also" title="다른 블록에도 열림">${also.map(b => `<b${tb === b ? ' class="hit"' : ''}>${b}</b>`).join('')}</span>` : '')
     + (tags.length ? `<span class="tags">${tags.join('')}</span>` : '')
     + `</button>`;
+  if (!on) return btn;
+  const lt = lockedB ? '고정 풀기' : '이 과목 고정';
+  return `<div class="tw">${btn}<button class="lockbtn" type="button" data-lock="${blkB}" aria-pressed="${!!lockedB}" title="${lt}" aria-label="${lt}">${LOCK_SVG(lockedB)}</button></div>`;
 }
 
 function render() {
   const g = S.grade, blocks = VIEW[g], p = picksFor(g);
   for (const b of $('grades').children) b.setAttribute('aria-selected', String(+b.dataset.g === g));
 
-  const picked = {}, takenAt = {}, offered = {};
+  const picked = {}, takenAt = {}, offered = {}, lk = locksFor(g);
   for (const b in p) { const r = SIG[g].get(p[b]); picked[b] = r; takenAt[r.k] = b; }
   for (const blk of blocks) for (const r of blk.rows) (offered[r.k] ||= new Set()).add(blk.b);
   writeExport();
@@ -388,11 +414,11 @@ function render() {
   let shown = 0, total = 0;
   const html = blocks.map(blk => {
     total += blk.rows.length;
-    const tiles = blk.rows.filter(r => matches(r, words)).map(r => tileHTML(r, blk.b, picked, takenAt, offered, G.short));
+    const tiles = blk.rows.filter(r => matches(r, words)).map(r => tileHTML(r, blk.b, picked, takenAt, offered, G.short, !!lk[blk.b]));
     shown += tiles.length;
     const gone = blk.gone.filter(r => matches(r, words)).map(r => goneHTML(r, blk.b, offered));
     if (!tiles.length && !gone.length) return '';
-    return `<div class="row${picked[blk.b] ? ' has-pick' : ''}" id="blk-${blk.b}">`
+    return `<div class="row${picked[blk.b] ? ' has-pick' : ''}${lk[blk.b] ? ' has-lock' : ''}" id="blk-${blk.b}">`
       + `<div class="code"><span>${blk.b}</span><small>${blk.rows.length}과목</small></div>`
       + `<div class="tiles">${tiles.join('')}${gone.join('')}</div></div>`;
   }).join('');
@@ -405,10 +431,13 @@ function render() {
   $('mineList').innerHTML = blocks.map(blk => {
     const r = picked[blk.b];
     if (r) sum += r.c;
-    return `<li><button type="button" data-b="${blk.b}" class="${r ? '' : 'none'}">`
+    const L = !!lk[blk.b], lt = L ? '고정 풀기' : '고정';
+    return `<li class="${r ? '' : 'none'}"><button type="button" class="mgo" data-b="${blk.b}">`
       + `<span class="mb">${blk.b}</span>`
       + `<span class="mn">${r ? esc(r.n) + `<small>${esc(r.t.join(', '))}</small>` : '—'}</span>`
-      + `<span class="mc">${r ? r.c : ''}</span></button></li>`;
+      + `<span class="mc">${r ? r.c : ''}</span></button>`
+      + (r ? `<button type="button" class="mlock" data-lock="${blk.b}" aria-pressed="${L}" title="${lt}" aria-label="${blk.b} ${lt}">${LOCK_SVG(L)}</button>` : '')
+      + `</li>`;
   }).join('');
   $('mineDots').innerHTML = blocks.map(blk => {
     const r = picked[blk.b];
@@ -427,13 +456,25 @@ function toast(msg) {
 
 // 과목 고르기
 $('board').addEventListener('click', e => {
+  const lb = e.target.closest('.lockbtn');
+  if (lb) {
+    toggleLock(lb.dataset.lock);
+    const again = $('board').querySelector(`.lockbtn[data-lock="${lb.dataset.lock}"]`);
+    if (again) again.focus({ preventScroll: true });
+    return;
+  }
   const t = e.target.closest('.tile'); if (!t) return;
   const g = S.grade, p = picksFor(g), r = SIG[g].get(t.dataset.sig); if (!r) return;
+  const lk = locksFor(g);
+  if (lk[r.b]) { toast(p[r.b] === r.sig ? '고정을 풀어야 뺄 수 있어요' : `${r.b} 블록은 고정돼 있어요`); return; }
   if (p[r.b] === r.sig) delete p[r.b];
   else {
     for (const ob in p) {
       const pr = SIG[g].get(p[ob]);
-      if (ob !== r.b && pr && pr.k === r.k) { delete p[ob]; toast(`${r.n}  ${ob} → ${r.b}`); }
+      if (ob !== r.b && pr && pr.k === r.k) {
+        if (lk[ob]) { toast(`이 과목은 ${ob} 블록에 고정돼 있어요`); return; }
+        delete p[ob]; toast(`${r.n}  ${ob} → ${r.b}`);
+      }
     }
     p[r.b] = r.sig;
   }
@@ -486,7 +527,14 @@ $('mineBar').addEventListener('click', () => {
   $('mineBar').setAttribute('aria-expanded', String(open));
 });
 $('mineList').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
+  const lb = e.target.closest('.mlock');
+  if (lb) {
+    toggleLock(lb.dataset.lock);
+    const again = $('mineList').querySelector(`.mlock[data-lock="${lb.dataset.lock}"]`);
+    if (again) again.focus();
+    return;
+  }
+  const b = e.target.closest('.mgo'); if (!b) return;
   let row = $('blk-' + b.dataset.b);
   if (!row) { q = ''; $('q').value = ''; area = null; render(); row = $('blk-' + b.dataset.b); }
   if (narrow.matches) { $('mine').classList.remove('open'); $('mineBar').setAttribute('aria-expanded', 'false'); }
@@ -520,7 +568,11 @@ $('clear').addEventListener('click', e => {
     return;
   }
   clearTimeout(armT); btn.classList.remove('arm'); btn.textContent = '비우기';
-  delete S.picks[S.grade]; save(); render(); toast('비웠어요');
+  const g = S.grade, lk = locksFor(g), old = S.picks[g] || {}, keep = {};
+  for (const b in lk) if (old[b]) keep[b] = old[b];
+  delete S.picks[g]; picksFor(g); Object.assign(S.picks[g], keep);
+  S.locks[g] = Object.fromEntries(Object.keys(keep).map(b => [b, 1]));   // picksFor가 정리하며 지운 고정 되살리기
+  save(); render(); toast(Object.keys(keep).length ? '고정한 과목만 남기고 비웠어요' : '비웠어요');
 });
 
 // 머리, 아래 막대 높이 → 스크롤 여백
