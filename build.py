@@ -11,7 +11,9 @@ import openpyxl
 
 HERE = Path(__file__).resolve().parent
 src = Path(sys.argv[1])
-label = sys.argv[2] if len(sys.argv) > 2 else '1차 목록'
+args = [a for a in sys.argv[2:] if not a.startswith('--')]
+label = args[0] if args else '1차 목록'
+DUMP = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--dump=')), None)   # 시험용: 결과 JSON만 쓰고 끝
 
 EXPECT = ('년도', '학기', '학년', '블록', '학점', '과목명', '대표교사명', '공동교사명')
 
@@ -115,7 +117,7 @@ for row in cells[:hi]:
 # 처음 받은 1차 목록(기준). 색만 칠해지고 화살표가 없는 '변경 있음' 행이 무엇이 바뀌었는지 알아내는 데 쓴다.
 BASE = HERE / 'raw' / '2027-1_1차.xlsx'
 base = {}
-if BASE.exists() and BASE.resolve() != src.resolve():
+if BASE.exists():
     for r in list(openpyxl.load_workbook(BASE, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True))[1:]:
         if not r or r[5] is None:
             continue
@@ -204,7 +206,15 @@ for line in changes:
 if missing:
     print('  ! 분야를 못 정한 과목:', sorted(set(missing)))
 
-payload = {'year': year, 'term': term, 'label': label, 'rows': data}
+import datetime
+payload = {'year': year, 'term': term, 'label': label,
+           'built': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
+           'rows': data,
+           # 브라우저에서 새 파일을 올릴 때 같은 비교를 하도록 처음 목록을 함께 싣는다
+           'base': [[list(k[0]), k[1], k[2], v[0], v[1], v[2]] for k, v in base.items()]}
+if DUMP:
+    Path(DUMP).write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
+    sys.exit(0)
 js = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
 
 tpl = (HERE / 'template.html').read_text(encoding='utf-8')

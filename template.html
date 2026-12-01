@@ -48,6 +48,11 @@ button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
 h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em;text-wrap:balance}
 h1 .yr{font-family:var(--mono);font-weight:600;letter-spacing:-.01em;margin-right:6px}
 h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter-spacing:0}
+.ttl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.up{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--muted);font-size:12px;font-weight:600;cursor:pointer}
+.up:hover{color:var(--fg);background:var(--tile)}
+.up.reset{color:var(--accent);border-color:var(--accent)}
+.dropcover{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 85%,transparent);font-size:20px;font-weight:700;pointer-events:none}
 .seg{display:inline-flex;background:var(--tile);border-radius:10px;padding:3px;gap:2px}
 .seg button{border:0;background:transparent;padding:7px 14px;border-radius:8px;font-weight:600;cursor:pointer;color:var(--muted)}
 .seg button[aria-selected="true"]{background:var(--fg);color:var(--bg)}
@@ -179,7 +184,12 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 <header class="top" id="top">
   <div class="wrap top-in">
     <div class="title-row">
-      <h1><span class="yr">2027-1</span>예비수강신청<span class="sub" id="label">1차 목록</span></h1>
+      <div class="ttl">
+        <h1><span class="yr">2027-1</span>예비수강신청<span class="sub" id="label">1차 목록</span></h1>
+        <button class="up" id="upBtn" type="button" title="학교에서 받은 새 목록(.xlsx)을 올리면 바로 바뀌어요" aria-label="새 목록 파일 올리기"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 10.5V2.5m0 0L4.8 5.7M8 2.5l3.2 3.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 10v2.2c0 .7.6 1.3 1.3 1.3h8.4c.7 0 1.3-.6 1.3-1.3V10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>새 목록</button>
+        <button class="up reset" id="upReset" type="button" hidden>원래 목록</button>
+        <input type="file" id="upFile" accept=".xlsx" hidden>
+      </div>
       <div class="seg" role="tablist" id="grades">
         <button role="tab" id="g1" data-g="1">1학년</button>
         <button role="tab" id="g2" data-g="2">2학년</button>
@@ -216,6 +226,7 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
   </aside>
 </main>
 <div class="toast" id="toast" role="status" hidden></div>
+<div class="dropcover" id="dropcover" hidden>놓으면 목록이 바뀌어요</div>
 
 <script>
 const DATA = /*DATA*/null/*END*/;
@@ -225,7 +236,7 @@ const AREAS = [['korean','국어'],['math','수학'],['english','영어'],['soci
 const AREA_IDX = Object.fromEntries(AREAS.map(([k], i) => [k, i]));
 const KEY = 'sugang-2027-1/v1';
 
-const ROWS = DATA.rows.map((r, i) => ({ ...r, id: i, k: r.n, sig: r.b + '|' + r.n + '|' + r.t.join(',') }));
+let ROWS = [];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -237,7 +248,9 @@ function blockSort(a, b) {
 
 // 학년별 화면 자료 (블록 → 과목들), 서명 → 행
 const VIEW = {}, SIG = {}, DEAD = {};
-for (const g of [1, 2, 3]) {
+function loadRows(rows) {
+ ROWS = rows.map((r, i) => ({ ...r, id: i, k: r.n, sig: r.b + '|' + r.n + '|' + r.t.join(',') }));
+ for (const g of [1, 2, 3]) {
   const map = new Map();
   SIG[g] = new Map(); DEAD[g] = new Map();
   for (const r of ROWS) {
@@ -251,7 +264,206 @@ for (const g of [1, 2, 3]) {
     b, gone: map.get(b).gone,
     rows: map.get(b).rows.sort((x, y) => AREA_IDX[x.a] - AREA_IDX[y.a] || x.id - y.id)
   }));
+ }
 }
+
+// ---- 새 목록 파일(.xlsx)을 브라우저에서 읽기: build.py와 같은 규칙. 한쪽을 고치면 다른 쪽도 같이 고칠 것.
+const LIST_HEAD = ['년도', '학기', '학년', '블록', '학점', '과목명', '대표교사명', '공동교사명'];
+const NOTE_RULES = [
+  [/([\d,]+)\/([A-Z]\d?)\S* 비교하여 수요 많은 (\d)개 블록 개설/, m => `${m[1]}학년 ${m[2]} 블록과 ` + (m[3] === '1' ? '둘 중 하나만 개설' : `비교해 ${m[3]}개만 개설`)],
+  [/수요 많은 (\d)개 블록 개설/, m => `${m[1]}개 블록만 개설`],
+  [/수요조사 후 ([\d,]+)\/([A-Z]\d?)\S* 변경될 수 있음/, m => `${m[1]}학년 ${m[2]} 블록으로 바뀔 수 있음`],
+  [/([A-Z]\d?), ([A-Z]\d?), ([A-Z]\d?) 블록 중 수강자 수/, m => `${m[1]}, ${m[2]}, ${m[3]} 중 1개 블록만 개설`],
+  [/^2022$/, () => '2022 교육과정'],
+  [/^가칭$/, () => '가칭'],
+  [/기초 수강생만/, () => 'R&E 기초 수강생만'],
+  [/추후 (.+?) 수요조사 탈락한 블록에 개설/, m => `${m[1]} 안 열리는 블록에 개설`],
+];
+const AREA_OVERRIDE = { '사회과학 방법론': 'social' };
+const AREA_RULES = [
+  ['foreign', ['한문', '스페인어', '중국어', '프랑스어']],
+  ['info', ['컴퓨터', '프로그래밍', '인공지능']],
+  ['art', ['체육', '미술', '음악', '스포츠']],
+  ['research', ['R&E', '과제연구']],
+  ['english', ['영어', '영문학', '영미', '영국 문학', '미국 문학']],
+  ['math', ['수학', '미적분', '대수', '통계', '기하', '방정식']],
+  ['science', ['과학', '생물', 'Biology', 'Chemistry', 'Physics', '물리', '생명', '화학', '세포',
+               '천문', '전자기', '양자', '분자', '탄소', '은하', '역학']],
+  ['social', ['사회', '한국사', '경제', '역사', '윤리', 'History', '세계사', '미국사', '심리',
+              '철학', '지리', '정치', '유럽사', '동아시아']],
+  ['korean', ['국어', '문학', '희곡', '독서', '언어', '시 이해', '소설', '매체']],
+];
+const cleanS = v => (v === null || v === undefined || v === '' || v === 0 ? '' : String(v)).replace(/\s+/g, ' ').trim();
+
+function splitName(raw) {
+  let name = cleanS(raw);
+  const notes = [];
+  for (;;) {
+    const m = name.match(/\s*\(([^()]*)\)\s*$/);
+    if (!m) break;
+    notes.unshift(m[1].trim());
+    name = name.slice(0, m.index).trim();
+  }
+  name = name.replace(/([가-힣])(I{1,3})$/, '$1 $2');
+  const tags = notes.map(note => {
+    for (const [re, fn] of NOTE_RULES) { const m = note.match(re); if (m) return [fn(m), note]; }
+    return [note, note];
+  });
+  return [name, tags];
+}
+const areaOf = name => AREA_OVERRIDE[name] || (AREA_RULES.find(([, ws]) => ws.some(w => name.includes(w))) || [])[0] || null;
+const peopleOf = (main, co) => [cleanS(main), ...cleanS(co).split(',').map(cleanS)].filter(Boolean);
+
+let jszipP = null;
+function loadJSZip() {
+  if (window.JSZip) return Promise.resolve(window.JSZip);
+  return jszipP ||= new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+    s.onload = () => ok(window.JSZip);
+    s.onerror = () => { jszipP = null; no(new Error('엑셀 읽기 도구를 못 불러왔어요. 인터넷 연결을 확인해 주세요')); };
+    document.head.appendChild(s);
+  });
+}
+
+// xlsx → [[{v, f}] …] 첫 시트, 칸마다 값과 채우기 색 키
+async function readSheet(buf) {
+  const JSZip = await loadJSZip();
+  let zip;
+  try { zip = await JSZip.loadAsync(buf); } catch (e) { throw new Error('.xlsx 파일이 아니거나 깨졌어요'); }
+  const txt = p => zip.file(p) ? zip.file(p).async('string') : Promise.resolve(null);
+  const xml = s => new DOMParser().parseFromString(s, 'application/xml');
+  const tags = (el, name) => el ? [...el.getElementsByTagName(name)] : [];
+
+  const wbx = await txt('xl/workbook.xml');
+  if (!wbx) throw new Error('.xlsx 파일이 아니거나 깨졌어요');
+  const sheet0 = tags(xml(wbx), 'sheet')[0];
+  const rid = sheet0 && (sheet0.getAttribute('r:id') || sheet0.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
+  const relx = await txt('xl/_rels/workbook.xml.rels');
+  const rel = relx && tags(xml(relx), 'Relationship').find(r => r.getAttribute('Id') === rid);
+  let target = rel ? rel.getAttribute('Target') : 'worksheets/sheet1.xml';
+  target = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
+
+  const ssx = await txt('xl/sharedStrings.xml');
+  const ss = ssx ? tags(xml(ssx), 'si').map(si => tags(si, 't').map(t => t.textContent).join('')) : [];
+
+  let fills = [], xfFill = [];
+  const stx = await txt('xl/styles.xml');
+  if (stx) {
+    const st = xml(stx);
+    fills = tags(tags(st, 'fills')[0], 'fill').map(f => {
+      const pf = tags(f, 'patternFill')[0];
+      const pt = pf && pf.getAttribute('patternType');
+      if (!pt || pt === 'none') return null;
+      const fg = tags(pf, 'fgColor')[0];
+      if (!fg) return pt;
+      return ['rgb', 'theme', 'indexed'].map(a => fg.getAttribute(a) || '').join('|') + '|' + Math.round((+fg.getAttribute('tint') || 0) * 100) / 100;
+    });
+    xfFill = tags(tags(st, 'cellXfs')[0], 'xf').map(x => +(x.getAttribute('fillId') || 0));
+  }
+
+  const shx = await txt(target);
+  if (!shx) throw new Error('시트를 찾지 못했어요');
+  const colIdx = ref => { let n = 0; for (const ch of ref.replace(/\d+$/, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  return tags(xml(shx), 'row').map(row => {
+    const cells = [];
+    for (const c of tags(row, 'c')) {
+      const t = c.getAttribute('t'), vEl = tags(c, 'v')[0];
+      let v = null;
+      if (t === 's') v = vEl ? ss[+vEl.textContent] : null;
+      else if (t === 'inlineStr') v = tags(c, 't').map(x => x.textContent).join('');
+      else if (vEl) v = (!t || t === 'n') && vEl.textContent !== '' && !isNaN(+vEl.textContent) ? +vEl.textContent : vEl.textContent;
+      cells[colIdx(c.getAttribute('r'))] = { v, f: fills[xfFill[+(c.getAttribute('s') || 0)]] || null };
+    }
+    return cells;
+  });
+}
+
+async function parseList(buf, baseList) {
+  const grid = (await readSheet(buf)).map(r => Array.from({ length: 8 }, (_, i) => r[i] || { v: null, f: null }));
+  const hi = grid.slice(0, 10).findIndex(r => r.every((c, i) => cleanS(c.v) === LIST_HEAD[i]));
+  if (hi < 0) throw new Error('예비수강신청 목록 표(년도, 학기, 학년, 블록…)를 찾지 못했어요');
+  const legend = {};
+  for (const r of grid.slice(0, hi)) for (const c of r) {
+    const v = cleanS(c.v);
+    if (c.f && v) legend[c.f] = v.includes('삭제') ? 'del' : v.includes('신규') ? 'new' : (v.includes('변경') || v.includes('수정')) ? 'chg' : null;
+  }
+  const base = new Map(baseList.map(([g, b, n, c, t, p]) => [g.join(',') + '|' + b + '|' + n, [c, t, p]]));
+  const arrow = v => {
+    const s = cleanS(v);
+    if (!s.includes('→')) return [s, null];
+    const i = s.indexOf('→');
+    return [s.slice(i + 1).trim(), s.slice(0, i).trim()];
+  };
+  const data = [];
+  let year = null, term = null;
+  for (const r of grid.slice(hi + 1)) {
+    if (!r.some(c => c.v !== null && c.v !== undefined)) continue;
+    const vals = [], olds = [];
+    for (const c of r) { const [v, o] = typeof c.v === 'string' ? arrow(c.v) : [c.v, null]; vals.push(v); olds.push(o); }
+    const [y, t, g, b, c, n, t1, t2] = vals;
+    year = year || y; term = term || t;
+    const [name, ntags] = splitName(n);
+    if (!name) continue;
+    const status = r.map(x => legend[x.f]).find(Boolean) || null;
+    let chg = [];
+    if (olds[3]) chg.push(`${olds[3]}에서 옮김`);
+    if (olds[4]) chg.push(`${olds[4]}→${c}학점`);
+    if (olds[5]) chg.push(`${splitName(olds[5])[0]}에서 바뀜`);
+    for (const [i, nm] of [[0, '년도'], [1, '학기'], [2, '학년'], [6, '선생님'], [7, '선생님']]) if (olds[i]) chg.push(`${nm} 바뀜`);
+    const grades = (String(g ?? '').match(/\d/g) || []).map(Number);
+    const credit = parseInt(String(c), 10);
+    if (!grades.length || isNaN(credit)) continue;
+    const ppl = peopleOf(t1, t2);
+    if (status === 'del') chg = ['블록 삭제'];
+    else if (status === 'new') chg = ['새 과목'];
+    else if (status === 'chg' && !chg.length) {
+      const old = base.get(grades.join(',') + '|' + cleanS(b) + '|' + name);
+      if (old) {
+        const [oc, ot, op] = old, nt = ntags.map(x => x[0]);
+        if (oc !== credit) chg.push(`${oc}→${c}학점`);
+        if (JSON.stringify(ot) !== JSON.stringify(nt)) chg.push(ot.every(x => nt.includes(x)) && new Set(ot).size < new Set(nt).size ? '개설 조건 추가' : '개설 조건 바뀜');
+        if (JSON.stringify(op) !== JSON.stringify(ppl)) chg.push('선생님 바뀜');
+      }
+      if (!chg.length) chg = ['바뀜'];
+    }
+    const row = { g: grades, b: cleanS(b), c: credit, n: name, t: ppl, x: ntags, a: areaOf(name) || 'research' };
+    if (chg.length) row.d = chg;
+    if (status === 'del') row.del = 1;
+    if (olds[5]) row.on = splitName(olds[5])[0];
+    row._st = status;
+    data.push(row);
+  }
+  for (const d of data) {
+    if (d.d && d.d.length === 1 && d.d[0] === '새 과목' &&
+        data.some(o => o !== d && o._st !== 'new' && o._st !== 'del' && o.n === d.n && o.g.some(x => d.g.includes(x)))) d.d = [`${d.b}에 추가`];
+  }
+  for (const d of data) delete d._st;
+  if (!data.length) throw new Error('목록에 과목이 한 줄도 없어요');
+  return { year, term, rows: data };
+}
+
+// "2027-1_예비수강신청_1차+목록_1201+수정(2).xlsx" → "1차 12/1 수정"
+function labelFromName(name) {
+  const s = name.replace(/\.xlsx$/i, '').replace(/\+/g, ' ');
+  const round = (s.match(/(\d)\s*차/) || [])[1];
+  const md = s.match(/(?:^|[^\d])(1[0-2]|0?[1-9])([0-3]\d)(?=\D|$)/);
+  const fix = /수정/.test(s);
+  const parts = [round ? `${round}차` : '올린 목록'];
+  if (md) parts.push(`${+md[1]}/${+md[2]}`);
+  if (fix) parts.push('수정');
+  if (round && !md && !fix) parts.push('목록');
+  return parts.join(' ');
+}
+
+// 올린 목록이 있으면 그걸로, 사이트 목록이 그 뒤에 새로 바뀌었으면 사이트 목록으로
+const UP_KEY = 'sugang-2027-1/upload';
+let upload = null;
+try { upload = JSON.parse(localStorage.getItem(UP_KEY)); } catch (e) {}
+if (upload && !(Array.isArray(upload.rows) && Date.parse(upload.at) > Date.parse(DATA.built || 0))) {
+  upload = null; try { localStorage.removeItem(UP_KEY); } catch (e) {}
+}
+loadRows(upload ? upload.rows : DATA.rows);
 
 const store = {
   get() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } },
@@ -577,7 +789,45 @@ const ro = new ResizeObserver(() => {
   document.documentElement.style.setProperty('--bh', $('mineBar').offsetHeight + 'px');
 });
 ro.observe($('top')); ro.observe($('mineBar'));
-if (DATA.label) $('label').textContent = DATA.label;
+function showLabel() {
+  $('label').textContent = upload ? upload.label : (DATA.label || '1차 목록');
+  $('label').title = upload ? `올린 파일: ${upload.name}` : '';
+  $('upReset').hidden = !upload;
+}
+showLabel();
+
+// 새 목록 올리기: 버튼, 끌어다 놓기, 원래 목록으로
+async function takeUpload(file) {
+  if (!file) return;
+  if (!/\.xlsx$/i.test(file.name)) { toast('.xlsx 파일만 올릴 수 있어요'); return; }
+  try {
+    const out = await parseList(await file.arrayBuffer(), DATA.base || []);
+    const label = labelFromName(file.name);
+    upload = { name: file.name, label, at: new Date().toISOString(), rows: out.rows };
+    try { localStorage.setItem(UP_KEY, JSON.stringify(upload)); } catch (e) {}
+    loadRows(upload.rows); showLabel(); render();
+    const ch = out.rows.filter(r => r.d).length;
+    toast(`올린 목록으로 바꿨어요: ${label} (${out.rows.length}줄${ch ? `, 바뀐 곳 ${ch}` : ''})`);
+  } catch (e) {
+    toast(e && e.message ? e.message : '파일을 읽지 못했어요');
+  }
+}
+$('upBtn').addEventListener('click', () => { $('upFile').value = ''; $('upFile').click(); });
+$('upFile').addEventListener('change', e => takeUpload(e.target.files[0]));
+$('upReset').addEventListener('click', () => {
+  upload = null; try { localStorage.removeItem(UP_KEY); } catch (e) {}
+  loadRows(DATA.rows); showLabel(); render(); toast('원래 목록으로 돌렸어요');
+});
+let dragDepth = 0;
+const isFileDrag = e => [...(e.dataTransfer?.types || [])].includes('Files');
+window.addEventListener('dragenter', e => { if (!isFileDrag(e)) return; e.preventDefault(); dragDepth++; $('dropcover').hidden = false; });
+window.addEventListener('dragover', e => { if (isFileDrag(e)) e.preventDefault(); });
+window.addEventListener('dragleave', e => { if (!isFileDrag(e)) return; if (--dragDepth <= 0) { dragDepth = 0; $('dropcover').hidden = true; } });
+window.addEventListener('drop', e => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault(); dragDepth = 0; $('dropcover').hidden = true;
+  takeUpload(e.dataTransfer.files[0]);
+});
 
 // 졸업 학점 페이지에서 파일을 바꾸면(다른 탭, 뒤로 가기) 다시 계산
 window.addEventListener('storage', e => { if (e.key === GRAD_KEY) render(); });
