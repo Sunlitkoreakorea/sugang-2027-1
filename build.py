@@ -167,7 +167,7 @@ for row in cells[hi + 1:]:
             if oc != int(c):
                 chg.append(f'{oc}→{c}학점')
             if ot != [x[0] for x in tags]:
-                chg.append('개설 조건 추가' if not ot else '개설 조건 바뀜')
+                chg.append('개설 조건 추가' if set(ot) < {x[0] for x in tags} else '개설 조건 바뀜')
             if op != people(t1, t2):
                 chg.append('선생님 바뀜')
         chg = chg or ['바뀜']
