@@ -52,6 +52,36 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 .up{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--muted);font-size:12px;font-weight:600;cursor:pointer}
 .up:hover{color:var(--fg);background:var(--tile)}
 .up.reset{color:var(--accent);border-color:var(--accent)}
+.sheet{position:fixed;inset:0;z-index:40;background:rgb(0 0 0 / .32);display:grid;place-items:center;padding:24px max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px))}
+.sheet-card:focus{outline:none}
+.sheet-card{width:min(620px,100%);max-height:min(82dvh,760px);display:flex;flex-direction:column;background:var(--bg);border-radius:16px;box-shadow:0 18px 50px rgb(0 0 0 / .25);overflow:hidden}
+.sheet-h{display:flex;align-items:center;gap:10px;padding:16px 18px 6px}
+.sheet-h h2{margin:0;font-size:17px;font-weight:700;flex:1}
+.sheet-h .x{width:32px;height:32px;border:0;border-radius:8px;background:transparent;font-size:20px;line-height:1;color:var(--muted);cursor:pointer}
+.sheet-h .x:hover{background:var(--tile);color:var(--fg)}
+.sheet-sub{padding:0 18px 10px;font-size:13px;color:var(--muted);border-bottom:1px solid var(--line)}
+.sheet-sub b{color:var(--fg);font-weight:600}
+.sheet-body{overflow:auto;padding:4px 18px 18px}
+.dg{margin-top:12px}
+.dg>h3{margin:6px 0 2px;font-size:13px;font-weight:700;color:var(--muted)}
+.dg details>summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--muted);padding:6px 0;list-style-position:inside}
+.dblk{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.dblk:last-child{border-bottom:0}
+.dblk>b{font-family:var(--mono);font-size:16px;font-weight:600;line-height:1.5}
+.dblk ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.dblk li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-size:14px;line-height:1.4}
+.dblk li .dn{font-weight:600}
+.dblk li .dd{color:var(--muted);font-size:13px}
+.dblk li .dg2{color:var(--muted);font-size:12px}
+.kc{display:inline-block;min-width:34px;text-align:center;font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;background:var(--tile);color:var(--fg)}
+.kc.add{background:color-mix(in srgb,#2f9e44 18%,transparent);color:#2b8a3e}
+.kc.del{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
+.kc.move{background:color-mix(in srgb,#1c7ed6 16%,transparent);color:#1971c2}
+.mine-mark{font-size:11px;font-weight:700;color:var(--accent);border:1px solid var(--accent);border-radius:4px;padding:0 5px}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .kc.add{color:#69db7c}:root:not([data-theme="light"]) .kc.move{color:#74c0fc}}
+:root[data-theme="dark"] .kc.add{color:#69db7c}
+:root[data-theme="dark"] .kc.move{color:#74c0fc}
+@media (max-width:640px){.sheet{place-items:end stretch;padding:0}.sheet-card{width:100%;max-height:86dvh;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}}
 .dropcover{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 85%,transparent);font-size:20px;font-weight:700;pointer-events:none}
 .seg{display:inline-flex;background:var(--tile);border-radius:10px;padding:3px;gap:2px}
 .seg button{border:0;background:transparent;padding:7px 14px;border-radius:8px;font-weight:600;cursor:pointer;color:var(--muted)}
@@ -187,6 +217,7 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
       <div class="ttl">
         <h1><span class="yr">2027-1</span>예비수강신청<span class="sub" id="label">1차 목록</span></h1>
         <button class="up" id="upBtn" type="button" title="학교에서 받은 새 목록(.xlsx)을 올리면 바로 바뀌어요" aria-label="새 목록 파일 올리기"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 10.5V2.5m0 0L4.8 5.7M8 2.5l3.2 3.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 10v2.2c0 .7.6 1.3 1.3 1.3h8.4c.7 0 1.3-.6 1.3-1.3V10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>새 목록</button>
+        <button class="up" id="upDiff" type="button" hidden>바뀐 곳</button>
         <button class="up reset" id="upReset" type="button" hidden>원래 목록</button>
         <input type="file" id="upFile" accept=".xlsx" hidden>
       </div>
@@ -227,6 +258,13 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 </main>
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="dropcover" id="dropcover" hidden>놓으면 목록이 바뀌어요</div>
+<div class="sheet" id="chgSheet" hidden role="dialog" aria-modal="true" aria-labelledby="chgTitle">
+  <div class="sheet-card" tabindex="-1">
+    <div class="sheet-h"><h2 id="chgTitle">바뀐 곳</h2><button class="x" id="chgClose" type="button" aria-label="닫기">×</button></div>
+    <div class="sheet-sub" id="chgSub"></div>
+    <div class="sheet-body" id="chgBody"></div>
+  </div>
+</div>
 
 <script>
 const DATA = /*DATA*/null/*END*/;
@@ -793,7 +831,68 @@ function showLabel() {
   $('label').textContent = upload ? upload.label : (DATA.label || '1차 목록');
   $('label').title = upload ? `올린 파일: ${upload.name}` : '';
   $('upReset').hidden = !upload;
+  $('upDiff').hidden = !(upload && upload.diff && upload.diff.length);
 }
+
+// 보던 목록과 올린 목록을 블록(모듈)별로 비교
+const KIND = { del: ['빠짐', 0], add: ['추가', 1], move: ['옮김', 2], grade: ['학년', 3], credit: ['학점', 4], note: ['조건', 5], teacher: ['선생님', 6] };
+function diffLists(oldRows, newRows) {
+  const key = r => r.g.join(',') + '|' + r.b + '|' + r.n;
+  const group = rows => { const m = new Map(); for (const r of rows) if (!r.del) { const k = key(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
+  const A = group(oldRows), B = group(newRows);
+  const oldNames = new Set([...A.values()].map(l => l[0].n));
+  const removed = [...A.keys()].filter(k => !B.has(k)), added = [...B.keys()].filter(k => !A.has(k));
+  const used = new Set(), items = [];
+  const it = (r, kind, text, from) => items.push({ b: r.b, g: r.g, n: r.n, kind, text, from: from || r.b });
+  for (const ka of removed) {                       // 같은 학년 같은 과목이 다른 블록에 새로 생기면 '옮김'
+    const ra = A.get(ka)[0];
+    const kb = added.find(k => !used.has(k) && B.get(k)[0].n === ra.n && B.get(k)[0].g.join(',') === ra.g.join(','));
+    if (kb) { used.add(ka); used.add(kb); it(B.get(kb)[0], 'move', `${ra.b}에서 옮김`, ra.b); continue; }
+    const kg = added.find(k => !used.has(k) && B.get(k)[0].n === ra.n && B.get(k)[0].b === ra.b);   // 같은 블록, 학년만 바뀜
+    if (kg) { used.add(ka); used.add(kg); it(B.get(kg)[0], 'grade', `${ra.g.join(',')}학년 → ${B.get(kg)[0].g.join(',')}학년`); }
+  }
+  for (const ka of removed) if (!used.has(ka)) it(A.get(ka)[0], 'del', newRows.some(r => r.del && key(r) === ka) ? '블록 삭제' : '');
+  for (const kb of added) if (!used.has(kb)) { const rb = B.get(kb)[0]; it(rb, 'add', oldNames.has(rb.n) ? '이 블록에도 열림' : '새 과목'); }
+  for (const [k, ra] of A) {
+    const rb = B.get(k); if (!rb) continue;
+    const a = ra[0], b = rb[0];
+    if (a.c !== b.c) it(b, 'credit', `${a.c} → ${b.c}학점`);
+    const ta = a.x.map(x => x[0]), tb = b.x.map(x => x[0]);
+    if (ta.join('|') !== tb.join('|')) it(b, 'note', tb.length ? tb.join(', ') : '개설 조건 없어짐');
+    const pa = ra.map(r => r.t.join(', ')).sort().join(' / '), pb = rb.map(r => r.t.join(', ')).sort().join(' / ');
+    if (pa !== pb) it(b, 'teacher', `${pa} → ${pb}`);
+  }
+  return items;
+}
+function openDiff() {
+  if (!upload || !upload.diff) return;
+  const items = upload.diff, g = S.grade;
+  const mine = new Set();
+  for (const gg in S.picks) for (const b in S.picks[gg]) { const [bb, nn] = String(S.picks[gg][b]).split('|'); mine.add(gg + '|' + bb + '|' + nn); }
+  const isMine = x => x.g.some(gg => mine.has(gg + '|' + x.from + '|' + x.n) || mine.has(gg + '|' + x.b + '|' + x.n));
+  const blocksHTML = list => {
+    const by = new Map();
+    for (const x of list) { if (!by.has(x.b)) by.set(x.b, []); by.get(x.b).push(x); }
+    return [...by.keys()].sort(blockSort).map(b => `<div class="dblk"><b>${b}</b><ul>`
+      + by.get(b).sort((p, q) => KIND[p.kind][1] - KIND[q.kind][1] || p.n.localeCompare(q.n)).map(x =>
+        `<li><span class="kc ${x.kind}">${KIND[x.kind][0]}</span><span class="dn">${esc(x.n)}</span><span class="dd">${esc(x.text)}</span>`
+        + (x.kind === 'grade' ? '' : `<span class="dg2">${x.g.join(',')}학년</span>`) + `${isMine(x) ? '<span class="mine-mark">내 시간표</span>' : ''}</li>`).join('')
+      + `</ul></div>`).join('');
+  };
+  const here = items.filter(x => x.g.includes(g)), other = items.filter(x => !x.g.includes(g));
+  $('chgTitle').textContent = `바뀐 곳 ${items.length}개`;
+  $('chgSub').innerHTML = `<b>${esc(upload.from || '보던 목록')}</b> → <b>${esc(upload.label)}</b>`;
+  $('chgBody').innerHTML =
+    (here.length ? `<section class="dg"><h3>${g}학년</h3>${blocksHTML(here)}</section>` : `<section class="dg"><h3>${g}학년</h3><p class="dd">${g}학년은 바뀐 곳이 없어요</p></section>`)
+    + (other.length ? `<section class="dg"><details><summary>다른 학년 ${other.length}개</summary>${blocksHTML(other)}</details></section>` : '');
+  $('chgSheet').hidden = false;
+  $('chgSheet').querySelector('.sheet-card').focus();
+}
+const closeDiff = () => { $('chgSheet').hidden = true; };
+$('chgClose').addEventListener('click', closeDiff);
+$('chgSheet').addEventListener('click', e => { if (e.target === $('chgSheet')) closeDiff(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('chgSheet').hidden) closeDiff(); });
+$('upDiff').addEventListener('click', openDiff);
 showLabel();
 
 // 새 목록 올리기: 버튼, 끌어다 놓기, 원래 목록으로
@@ -803,11 +902,13 @@ async function takeUpload(file) {
   try {
     const out = await parseList(await file.arrayBuffer(), DATA.base || []);
     const label = labelFromName(file.name);
-    upload = { name: file.name, label, at: new Date().toISOString(), rows: out.rows };
+    const from = $('label').textContent;
+    const diff = diffLists(ROWS, out.rows);          // 지금 화면에 있던 목록과 비교
+    upload = { name: file.name, label, at: new Date().toISOString(), rows: out.rows, diff, from };
     try { localStorage.setItem(UP_KEY, JSON.stringify(upload)); } catch (e) {}
+    if (diff.length) openDiff();                     // 고른 과목 표시가 바뀌기 전 기준으로 '내 시간표' 표시
     loadRows(upload.rows); showLabel(); render();
-    const ch = out.rows.filter(r => r.d).length;
-    toast(`올린 목록으로 바꿨어요: ${label} (${out.rows.length}줄${ch ? `, 바뀐 곳 ${ch}` : ''})`);
+    if (!diff.length) toast(`${label}: 보던 목록과 달라진 곳이 없어요`);
   } catch (e) {
     toast(e && e.message ? e.message : '파일을 읽지 못했어요');
   }
