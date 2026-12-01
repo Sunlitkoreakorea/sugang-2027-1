@@ -17,6 +17,8 @@ EXPECT = ('년도', '학기', '학년', '블록', '학점', '과목명', '대표
 
 # 괄호 속 메모 → 짧은 태그
 NOTE_RULES = [
+    (r'([\d,]+)/([A-Z]\d?)\S* 비교하여 수요 많은 (\d)개 블록 개설',
+     lambda m: f'{m.group(1)}학년 {m.group(2)} 블록과 ' + ('둘 중 하나만 개설' if m.group(3) == '1' else f'비교해 {m.group(3)}개만 개설')),
     (r'수요 많은 (\d)개 블록 개설', lambda m: f'{m.group(1)}개 블록만 개설'),
     (r'수요조사 후 ([\d,]+)/([A-Z]\d?)\S* 변경될 수 있음', lambda m: f'{m.group(1)}학년 {m.group(2)} 블록으로 바뀔 수 있음'),
     (r'([A-Z]\d?), ([A-Z]\d?), ([A-Z]\d?) 블록 중 수강자 수', lambda m: f'{m.group(1)}, {m.group(2)}, {m.group(3)} 중 1개 블록만 개설'),
