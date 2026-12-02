@@ -116,6 +116,11 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 .nm{grid-area:nm;word-break:keep-all;overflow-wrap:anywhere;font-weight:600;font-size:14.5px;line-height:1.32;display:flex;gap:7px;align-items:baseline;min-width:0;letter-spacing:-.01em}
 .nm .dot{transform:translateY(-1px)}
 .cr{grid-area:cr;font-family:var(--mono);font-weight:600;font-size:14px;line-height:1.32;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cr .lv{font-family:var(--mono);font-size:10.5px;font-weight:600;padding:1px 4px;border-radius:4px;margin-right:6px;vertical-align:1px;border:1px solid var(--line);color:var(--muted)}
+.cr .lv.l300{color:var(--fg);border-color:color-mix(in srgb,var(--fg) 45%,transparent)}
+.cr .lv.l400{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.tile.on .cr .lv{color:inherit;border-color:currentColor}
+.tile.on .cr .lv.l400{background:var(--bg);color:var(--fg);border-color:var(--bg)}
 .cr small{font-family:var(--sans);font-size:11px;font-weight:500;color:var(--muted);margin-left:1px}
 .who{grid-area:who;word-break:keep-all;font-size:12.5px;color:var(--muted);padding-left:15px;min-width:0}
 .also{grid-area:also;display:flex;gap:5px;justify-content:flex-end;align-items:center;font-family:var(--mono);font-size:11px;color:var(--muted)}
@@ -417,7 +422,7 @@ async function readSheet(buf) {
   });
 }
 
-async function parseList(buf, baseList) {
+async function parseList(buf, baseList, levels = {}) {
   const grid = (await readSheet(buf)).map(r => Array.from({ length: 8 }, (_, i) => r[i] || { v: null, f: null }));
   const hi = grid.slice(0, 10).findIndex(r => r.every((c, i) => cleanS(c.v) === LIST_HEAD[i]));
   if (hi < 0) throw new Error('예비수강신청 목록 표(년도, 학기, 학년, 블록…)를 찾지 못했어요');
@@ -466,6 +471,8 @@ async function parseList(buf, baseList) {
       if (!chg.length) chg = ['바뀜'];
     }
     const row = { g: grades, b: cleanS(b), c: credit, n: name, t: ppl, x: ntags, a: areaOf(name) || 'research' };
+    const lv = levels[name.replace(/\s+/g, '')];
+    if (lv) row.lv = lv;
     if (chg.length) row.d = chg;
     if (status === 'del') row.del = 1;
     if (olds[5]) row.on = splitName(olds[5])[0];
@@ -603,16 +610,19 @@ function toggleLock(b) {
 function matches(r, words) {
   if (area && r.a !== area) return false;
   if (!words.length) return true;
-  const hay = (r.n + ' ' + r.t.join(' ') + ' ' + r.x.map(x => x[0]).join(' ') + ' ' + (r.d || []).join(' ')).toLowerCase();
+  const hay = (r.n + ' ' + r.t.join(' ') + ' ' + r.x.map(x => x[0]).join(' ') + ' ' + (r.d || []).join(' ') + ' ' + (r.lv || '')).toLowerCase();
   return words.every(w => hay.includes(w));
 }
+
+const LV_NAME = { 100: '공통', 200: '선택', 300: '전문I', 400: '전문II' };
+const crHTML = r => `<span class="cr">${r.lv ? `<b class="lv l${r.lv}" title="수준 ${r.lv} ${LV_NAME[r.lv]}">${r.lv}</b>` : ''}${r.c}<small>학점</small></span>`;
 
 function goneHTML(r, blkB, offered) {
   const also = [...(offered[r.k] || [])].filter(b => b !== blkB).sort(blockSort);
   const tags = [...(r.d || []).map(s => `<em class="chg">${esc(s)}</em>`), ...r.x.map(([s, full]) => `<em title="${esc(full)}">${esc(s)}</em>`)];
   return `<div class="tile del" style="--ac:var(--a-${r.a})" title="이 블록에서는 삭제됨">`
     + `<span class="nm"><i class="dot"></i>${esc(r.n)}</span>`
-    + `<span class="cr">${r.c}<small>학점</small></span>`
+    + crHTML(r)
     + `<span class="who">${esc(r.t.join(', '))}</span>`
     + (also.length ? `<span class="also" title="열리는 블록">${also.map(b => `<b>${b}</b>`).join('')}</span>` : '')
     + `<span class="tags">${tags.join('')}</span></div>`;
@@ -629,7 +639,7 @@ function tileHTML(r, blkB, picked, takenAt, offered, short, lockedB) {
   if (r.g.length > 1) tags.push(`<em class="mix">${r.g.join(',')}학년</em>`);
   const btn = `<button class="tile${on ? ' on' : ''}${on && lockedB ? ' locked' : ''}${taken ? ' taken' : ''}" type="button" data-sig="${esc(r.sig)}" data-k="${esc(r.k)}" style="--ac:var(--a-${r.a})" aria-pressed="${on}">`
     + `<span class="nm"><i class="dot"></i>${esc(r.n)}</span>`
-    + `<span class="cr">${r.c}<small>학점</small></span>`
+    + crHTML(r)
     + `<span class="who">${esc(r.t.join(', '))}</span>`
     + (also.length ? `<span class="also" title="다른 블록에도 열림">${also.map(b => `<b${tb === b ? ' class="hit"' : ''}>${b}</b>`).join('')}</span>` : '')
     + (tags.length ? `<span class="tags">${tags.join('')}</span>` : '')
@@ -900,7 +910,7 @@ async function takeUpload(file) {
   if (!file) return;
   if (!/\.xlsx$/i.test(file.name)) { toast('.xlsx 파일만 올릴 수 있어요'); return; }
   try {
-    const out = await parseList(await file.arrayBuffer(), DATA.base || []);
+    const out = await parseList(await file.arrayBuffer(), DATA.base || [], DATA.levels || {});
     const label = labelFromName(file.name);
     const from = $('label').textContent;
     const diff = diffLists(ROWS, out.rows);          // 지금 화면에 있던 목록과 비교

@@ -10,6 +10,8 @@ from pathlib import Path
 import openpyxl
 
 HERE = Path(__file__).resolve().parent
+# 과목 수준(100/200/300/400). make_levels.py가 강의계획서와 교과목 리스트로 만든다.
+LEVELS = json.loads((HERE / 'levels.json').read_text(encoding='utf-8')) if (HERE / 'levels.json').exists() else {}
 src = Path(sys.argv[1])
 args = [a for a in sys.argv[2:] if not a.startswith('--')]
 label = args[0] if args else '1차 목록'
@@ -185,6 +187,7 @@ for row in cells[hi + 1:]:
         't': people(t1, t2),
         'x': tags,
         'a': area or 'research',
+        **({'lv': LEVELS[re.sub(r'\s+', '', name)]} if re.sub(r'\s+', '', name) in LEVELS else {}),
         **({'d': chg} if chg else {}),
         **({'del': 1} if status == 'del' else {}),
         **({'on': split_name(olds[5])[0]} if olds[5] else {}),   # 바뀌기 전 이름 (저장된 선택 다시 잡기용)
@@ -210,6 +213,7 @@ import datetime
 payload = {'year': year, 'term': term, 'label': label,
            'built': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
            'rows': data,
+           'levels': LEVELS,
            # 브라우저에서 새 파일을 올릴 때 같은 비교를 하도록 처음 목록을 함께 싣는다
            'base': [[list(k[0]), k[1], k[2], v[0], v[1], v[2]] for k, v in base.items()]}
 if DUMP:
