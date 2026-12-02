@@ -8,7 +8,7 @@
    넓은 화면은 오른쪽에 '내 시간표'가 따라오고, 좁은 화면은 아래 막대에서 펼친다. */
 :root{
   --bg:#ffffff; --tile:#f3f3f1; --tile-hover:#e8e8e4; --line:#e3e2de;
-  --fg:#151515; --muted:#73716b; --accent:#e03a2f;
+  --fg:#151515; --muted:#73716b; --accent:#e03a2f; --ok:#2b8a3e;
   --a-korean:#ef6c00; --a-math:#1c7ed6; --a-english:#7950f2; --a-social:#a0692e; --a-science:#2f9e44;
   --a-foreign:#0b9aa8; --a-info:#d9a400; --a-art:#e64980; --a-research:#868e96;
   --sans:"Pretendard Variable",Pretendard,"IBM Plex Sans KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
@@ -17,7 +17,7 @@
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --bg:#111211; --tile:#1d1e1c; --tile-hover:#272825; --line:#2c2d2a;
-    --fg:#efefec; --muted:#9b998f; --accent:#ff5b4f;
+    --fg:#efefec; --muted:#9b998f; --accent:#ff5b4f; --ok:#51cf66;
     --a-korean:#ff922b; --a-math:#4dabf7; --a-english:#9775fa; --a-social:#c99a5b; --a-science:#51cf66;
     --a-foreign:#3bc9db; --a-info:#fcc419; --a-art:#f783ac; --a-research:#adb5bd;
     color-scheme:dark;
@@ -25,7 +25,7 @@
 }
 :root[data-theme="dark"]{
   --bg:#111211; --tile:#1d1e1c; --tile-hover:#272825; --line:#2c2d2a;
-  --fg:#efefec; --muted:#9b998f; --accent:#ff5b4f;
+  --fg:#efefec; --muted:#9b998f; --accent:#ff5b4f; --ok:#51cf66;
   --a-korean:#ff922b; --a-math:#4dabf7; --a-english:#9775fa; --a-social:#c99a5b; --a-science:#51cf66;
   --a-foreign:#3bc9db; --a-info:#fcc419; --a-art:#f783ac; --a-research:#adb5bd;
   color-scheme:dark;
@@ -156,7 +156,10 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 .mine-dots i{width:10px;height:10px;border-radius:3px;background:var(--tile);box-shadow:inset 0 0 0 1px var(--line)}
 .mine-dots i.on{background:var(--ac);box-shadow:none}
 .mine-sum{font-size:13px;color:var(--muted);white-space:nowrap}
-.mine-sum b{font-family:var(--mono);font-size:22px;color:var(--accent);font-weight:600;margin-right:2px;font-variant-numeric:tabular-nums}
+.mine-sum small{font-family:var(--mono);font-size:13px;margin:0 3px 0 5px}
+.mine-sum.low b{color:var(--accent)}
+.mine-sum.ok b{color:var(--ok)}
+.mine-sum b{font-family:var(--mono);font-size:22px;color:var(--fg);font-weight:600;margin-right:2px;font-variant-numeric:tabular-nums}
 .mine-list{list-style:none;margin:0;padding:6px 8px;border-top:1px solid var(--line)}
 .mine-list li{display:flex;align-items:center;gap:2px}
 .mine-list .mgo{flex:1;min-width:0;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:8px;align-items:baseline;border:0;background:transparent;padding:8px;border-radius:8px;text-align:left;cursor:pointer}
@@ -183,6 +186,12 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 .grad li .num.ok{color:var(--muted)}
 .grad .done{margin-top:6px;font-size:13px;color:var(--muted)}
 .tags em.need{color:var(--accent);border-color:var(--accent)}
+.tags em.pre-ok{color:var(--ok);border-color:var(--ok)}
+.tags em.pre-no{color:var(--accent);border-color:var(--accent);font-weight:600}
+.tags em.done{color:var(--muted);border-color:var(--muted);font-weight:600}
+.tags em.guess{border-style:dashed}
+.tile.on .tags em.pre-ok,.tile.on .tags em.pre-no{color:inherit;border-color:currentColor}
+.grad .warn .num{color:var(--accent);font-family:var(--sans);font-weight:600;text-align:right}
 .tags em.chg{color:var(--fg);border-color:var(--fg);font-weight:600}
 
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:9px 15px;border-radius:999px;font-size:13px;font-weight:600;z-index:20;white-space:nowrap;max-width:calc(100% - 32px);overflow:hidden;text-overflow:ellipsis}
@@ -249,7 +258,7 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
     <button class="mine-bar" id="mineBar" aria-expanded="false" aria-controls="mineBody">
       <span class="mine-t">내 시간표</span>
       <span class="mine-dots" id="mineDots"></span>
-      <span class="mine-sum"><b id="sum">0</b>학점</span>
+      <span class="mine-sum" id="sumBox" title="이번 학기 교과 최소 이수 학점(편제표)"><b id="sum">0</b><small id="semMin"></small>학점</span>
     </button>
     <div class="mine-body" id="mineBody">
       <ol class="mine-list" id="mineList"></ol>
@@ -534,6 +543,56 @@ const ls = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 };
 let lastExport = '';
+
+// 학기당 교과 최소 이수 학점(30기, 31기 편제표). 2027-1은 1학기라 학년별 1학기 값.
+const SEM_MIN = { 1: 30, 2: 29, 3: 28 };
+
+// 선이수: 졸업 학점 페이지에 넣은 수강신청 현황(이수한 과목)과 비교
+//  확실한 것: 강의계획서에 적힌 선수과목, 목록 메모
+//  추정: 과목 이름 순서(○○ I → ○○ II → ○○ III, ○○ 기초 → ○○ 심화, 외국어 → 그 외국어 독해와 작문 I)
+const nkey = v => String(v).replace(/Ⅰ/g, 'I').replace(/Ⅱ/g, 'II').replace(/Ⅲ/g, 'III')
+  .replace(/\s*\((?:2015|2022)\)\s*/g, '').replace(/\s+/g, '');
+const PRE_SURE = {
+  'AP컴퓨터과학A': { need: [['프로그래밍']], src: '강의계획서에 선수과목으로 적힘' },
+  '주제탐구(R&E)심화': { need: [['주제 탐구(R&E) 기초']], src: '목록 메모: 현재 기초 수강생만 선택' },
+};
+function prereqOf(n, known) {
+  const sure = PRE_SURE[nkey(n)];
+  if (sure) return { ...sure, guess: false };
+  let m, cand = null;
+  if ((m = n.match(/^(.*?)\s*(III|II)$/))) cand = m[2] === 'III' ? [m[1] + ' II'] : [m[1] + ' I', m[1]];
+  else if ((m = n.match(/^(.*\S)\s*심화$/))) cand = [m[1] + ' 기초'];
+  else if ((m = n.match(/^(스페인어|중국어|프랑스어) 독해와 작문 I$/))) cand = [m[1]];
+  if (!cand) return null;
+  cand = cand.filter(c => known.has(nkey(c)));          // 실제로 있는 과목 이름일 때만
+  return cand.length ? { need: [cand], src: '과목 이름 순서로 추정', guess: true } : null;
+}
+let preCtx = null;      // { taken: Set, known: Set } — 이력이 있고 그 학생 학년을 볼 때만
+function prereqContext(g) {
+  const G = ls.get(GRAD_KEY);
+  if (!G || !Array.isArray(G.rows) || !G.summary || G.summary.planGrade !== g) return null;
+  const taken = new Set(G.rows.filter(r => (r.s === 1 || r.s === 2) && r.grp !== 'CA' && r.grp !== null).map(r => nkey(r.n)));
+  const known = new Set([...Object.keys(DATA.levels || {}), ...ROWS.map(r => nkey(r.n)), ...taken]);
+  return { taken, known };
+}
+function preState(r) {
+  if (!preCtx) return null;
+  if (preCtx.taken.has(nkey(r.n))) return { done: true };
+  const p = prereqOf(r.n, preCtx.known);
+  if (!p) return null;
+  const miss = p.need.filter(group => !group.some(c => preCtx.taken.has(nkey(c))));
+  return { ok: !miss.length, need: p.need, miss, guess: p.guess, src: p.src };
+}
+function preTag(r) {
+  const st = preState(r);
+  if (!st) return '';
+  if (st.done) return `<em class="done" title="수강신청 현황에 이미 있는 과목">이미 들음</em>`;
+  const names = st.need.map(g => g[0]).join(', ');
+  const cls = (st.ok ? 'pre-ok' : 'pre-no') + (st.guess ? ' guess' : '');
+  return st.ok
+    ? `<em class="${cls}" title="선이수 ${esc(names)} 이수함 (${esc(st.src)})">선이수 충족</em>`
+    : `<em class="${cls}" title="선이수 ${esc(names)} 기록 없음 (${esc(st.src)})">선이수 없음: ${esc(st.miss.map(g => g[0]).join(', '))}</em>`;
+}
 function writeExport() {
   const grades = {};
   for (const g of [1, 2, 3]) {
@@ -561,13 +620,23 @@ function gradNeeds(g, picked) {
   if (kme > cap) need.push(['국수영 초과', kme - cap]);
   return { linked: true, need, short };
 }
-function gradHTML(G) {
+function gradHTML(G, picked) {
   if (!G.linked) return `<div class="grad-h">졸업 학점<a href="${GRAD_URL}">파일 넣고 보기 ↗</a></div>`;
   if (G.other) return `<div class="grad-h">졸업 학점<a href="${GRAD_URL}">열기 ↗</a></div>`;
+  const warns = [];
+  for (const b of Object.keys(picked || {}).sort(blockSort)) {
+    const r = picked[b], st = preState(r);
+    if (!st) continue;
+    if (st.done) warns.push([r.n, '이미 들음']);
+    else if (!st.ok) warns.push([r.n, `${st.miss.map(g => g[0]).join(', ')} 없음${st.guess ? ' (추정)' : ''}`]);
+  }
   return `<div class="grad-h">졸업까지 남은 것<a href="${GRAD_URL}">자세히 ↗</a></div>`
     + (G.need.length
       ? `<ul>${G.need.map(([k, v]) => `<li><span>${esc(k)}</span><span class="num">${v}학점</span></li>`).join('')}</ul>`
-      : `<div class="done">이번 학기까지 고르면 모두 충족</div>`);
+      : `<div class="done">이번 학기까지 고르면 모두 충족</div>`)
+    + (warns.length
+      ? `<div class="grad-h" style="margin-top:12px">선이수 확인</div><ul>${warns.map(([n, t]) => `<li class="warn"><span>${esc(n)}</span><span class="num">${esc(t)}</span></li>`).join('')}</ul>`
+      : '');
 }
 
 const dropped = [];   // 블록이 삭제돼서 내 시간표에서 뺀 과목 (알림용)
@@ -636,6 +705,7 @@ function tileHTML(r, blkB, picked, takenAt, offered, short, lockedB) {
   const tags = r.x.map(([s, full]) => `<em title="${esc(full)}">${esc(s)}</em>`);
   if (r.d) tags.unshift(...r.d.map(s => `<em class="chg" title="수정본에서 바뀐 곳">${esc(s)}</em>`));
   if (short && short.has(gradGroup(r)) && !on) tags.unshift(`<em class="need" title="${gradGroup(r)} 학점이 졸업 기준보다 모자람">졸업에 필요</em>`);
+  const pt = preTag(r); if (pt) tags.unshift(pt);
   if (r.g.length > 1) tags.push(`<em class="mix">${r.g.join(',')}학년</em>`);
   const btn = `<button class="tile${on ? ' on' : ''}${on && lockedB ? ' locked' : ''}${taken ? ' taken' : ''}" type="button" data-sig="${esc(r.sig)}" data-k="${esc(r.k)}" style="--ac:var(--a-${r.a})" aria-pressed="${on}">`
     + `<span class="nm"><i class="dot"></i>${esc(r.n)}</span>`
@@ -658,7 +728,8 @@ function render() {
   for (const blk of blocks) for (const r of blk.rows) (offered[r.k] ||= new Set()).add(blk.b);
   writeExport();
   const G = gradNeeds(g, picked);
-  $('grad').innerHTML = gradHTML(G);
+  preCtx = prereqContext(g);
+  $('grad').innerHTML = gradHTML(G, picked);
 
   // 분야 칩: 이 학년에 있는 분야만
   const present = new Set(blocks.flatMap(blk => blk.rows.map(r => r.a)));
@@ -700,6 +771,11 @@ function render() {
     return r ? `<i class="on" style="--ac:var(--a-${r.a})" title="${blk.b}"></i>` : `<i title="${blk.b}"></i>`;
   }).join('');
   $('sum').textContent = sum;
+  const mn = SEM_MIN[g];
+  $('semMin').textContent = mn ? `/ ${mn}` : '';
+  $('sumBox').classList.toggle('low', !!mn && sum < mn);
+  $('sumBox').classList.toggle('ok', !!mn && sum >= mn);
+  $('sumBox').title = mn ? (sum < mn ? `이번 학기 최소 ${mn}학점, ${mn - sum}학점 더 필요` : `이번 학기 최소 ${mn}학점 충족`) : '';
   if (dropped.length) { toast(`블록이 없어져서 뺐어요: ${dropped.join(', ')}`); dropped.length = 0; }
 }
 
