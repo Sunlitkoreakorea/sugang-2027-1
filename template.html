@@ -160,6 +160,32 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 .mine-sum.low b{color:var(--accent)}
 .mine-sum.ok b{color:var(--ok)}
 .mine-sum b{font-family:var(--mono);font-size:22px;color:var(--fg);font-weight:600;margin-right:2px;font-variant-numeric:tabular-nums}
+.plans{padding:2px 12px 10px;border-top:1px solid var(--line)}
+.pl-tabs{display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding-top:10px}
+.pl-tab{min-width:30px;height:28px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:transparent;font-family:var(--mono);font-weight:600;font-size:13px;cursor:pointer;color:var(--muted)}
+.pl-tab:hover{background:var(--tile);color:var(--fg)}
+.pl-tab[aria-selected="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.pl-tab.pl-add{border-style:dashed;font-family:var(--sans);font-size:16px;line-height:1}
+.pl-nav{margin-left:auto;display:flex;gap:2px}
+.pl-nav button{width:28px;height:28px;border:0;background:transparent;border-radius:8px;cursor:pointer;color:var(--muted);font-size:18px;line-height:1}
+.pl-nav button:hover:not(:disabled){background:var(--tile);color:var(--fg)}
+.pl-nav button:disabled{opacity:.3;cursor:default}
+.pl-head{display:flex;align-items:center;gap:6px;margin-top:8px}
+.pl-name{flex:1;min-width:0;display:flex;align-items:center;gap:5px;text-align:left;border:0;background:transparent;font-weight:700;font-size:15px;padding:4px 6px;margin-left:-6px;border-radius:6px;cursor:text}
+.pl-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-name svg{flex:none;color:var(--muted)}
+.pl-name:hover{background:var(--tile)}
+.pl-input{flex:1;min-width:0;font:inherit;font-weight:700;font-size:15px;padding:3px 6px;border:1px solid var(--fg);border-radius:6px;background:var(--bg);color:var(--fg)}
+.pl-act{height:26px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:transparent;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
+.pl-act:hover{color:var(--fg);background:var(--tile)}
+.pl-act.arm{color:var(--accent);border-color:var(--accent)}
+.mine-t small{font-weight:600;font-size:12px;color:var(--muted);margin-left:6px}
+@media (min-width:1000px){.mine-t small{display:none}}
+.mine-list.slide-l{animation:plSlideL .24s ease}
+.mine-list.slide-r{animation:plSlideR .24s ease}
+@keyframes plSlideL{from{transform:translateX(28px);opacity:0}to{transform:none;opacity:1}}
+@keyframes plSlideR{from{transform:translateX(-28px);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.mine-list.slide-l,.mine-list.slide-r{animation:none}}
 .mine-list{list-style:none;margin:0;padding:6px 8px;border-top:1px solid var(--line)}
 .mine-list li{display:flex;align-items:center;gap:2px}
 .mine-list .mgo{flex:1;min-width:0;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:8px;align-items:baseline;border:0;background:transparent;padding:8px;border-radius:8px;text-align:left;cursor:pointer}
@@ -256,11 +282,12 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
   <section class="board" id="board" aria-live="polite"></section>
   <aside class="mine" id="mine">
     <button class="mine-bar" id="mineBar" aria-expanded="false" aria-controls="mineBody">
-      <span class="mine-t">내 시간표</span>
+      <span class="mine-t" id="mineT">내 시간표</span>
       <span class="mine-dots" id="mineDots"></span>
       <span class="mine-sum" id="sumBox" title="이번 학기 교과 최소 이수 학점(편제표)"><b id="sum">0</b><small id="semMin"></small>학점</span>
     </button>
     <div class="mine-body" id="mineBody">
+      <div class="plans" id="plans"></div>
       <ol class="mine-list" id="mineList"></ol>
       <div class="grad" id="grad"></div>
       <div class="mine-act">
@@ -529,7 +556,27 @@ if (![1, 2, 3].includes(S.grade)) S.grade = 3;
 const fromHash = () => { const m = location.hash.match(/^#g([123])$/); return m ? +m[1] : null; };
 if (fromHash()) S.grade = fromHash();
 let q = '', area = null, hoverK = null;
-const save = () => store.set(S);
+// 시간표 안 여러 개: S.plans[학년] = [{ name, picks, locks }], S.cur[학년] = 지금 안 번호.
+// 화면의 나머지 코드는 늘 S.picks[g]/S.locks[g]를 쓰고, 저장할 때 지금 안에 옮겨 담는다.
+if (!S.plans || typeof S.plans !== 'object') S.plans = {};
+if (!S.cur || typeof S.cur !== 'object') S.cur = {};
+function syncPlans() {
+  for (const g in S.plans) {
+    const list = S.plans[g];
+    if (!Array.isArray(list) || !list.length) { delete S.plans[g]; continue; }
+    const i = Math.min(Math.max(0, S.cur[g] | 0), list.length - 1); S.cur[g] = i;
+    if (S.picks[g]) list[i].picks = S.picks[g];
+    if (S.locks[g]) list[i].locks = S.locks[g];
+  }
+}
+const save = () => { syncPlans(); store.set(S); };
+for (const g in S.plans) {                        // 저장된 지금 안을 화면 상태에 다시 잇기
+  const list = S.plans[g];
+  if (!Array.isArray(list) || !list.length) { delete S.plans[g]; continue; }
+  const i = Math.min(Math.max(0, S.cur[g] | 0), list.length - 1); S.cur[g] = i;
+  for (const pl of list) { pl.picks ||= {}; pl.locks ||= {}; pl.name = String(pl.name || '안'); }
+  S.picks[g] = list[i].picks; S.locks[g] = list[i].locks;
+}
 
 // 졸업 학점 페이지와 연동: 같은 사이트(sunlitkoreakorea.github.io)라 localStorage를 함께 쓴다.
 //   sugang-2027-1/export : 학년별로 고른 과목(교과군 포함) → 졸업 학점 페이지가 '예정'으로 더함
@@ -641,11 +688,7 @@ function gradHTML(G, picked) {
 
 const dropped = [];   // 블록이 삭제돼서 내 시간표에서 뺀 과목 (알림용)
 function picksFor(g) {
-  if (!S.picks[g]) {            // 처음 여는 학년: 과목이 하나뿐인 블록은 미리 채움
-    const p = {};
-    for (const blk of VIEW[g]) if (blk.rows.length === 1) p[blk.b] = blk.rows[0].sig;
-    S.picks[g] = p;
-  }
+  if (!S.picks[g]) S.picks[g] = singlesFor(g);   // 처음 여는 학년: 과목이 하나뿐인 블록은 미리 채움
   const p = S.picks[g];
   for (const b in p) {
     let r = SIG[g].get(p[b]);
@@ -666,6 +709,64 @@ function picksFor(g) {
   return p;
 }
 const locksFor = g => (S.locks[g] ||= {});
+function singlesFor(g) {
+  const p = {};
+  for (const blk of VIEW[g]) if (blk.rows.length === 1) p[blk.b] = blk.rows[0].sig;
+  return p;
+}
+const MAX_PLANS = 9;
+let slideDir = 0;
+function plansFor(g) {
+  if (!S.plans[g]) { picksFor(g); S.plans[g] = [{ name: '1안', picks: S.picks[g], locks: locksFor(g) }]; S.cur[g] = 0; }
+  return S.plans[g];
+}
+function usePlan(g, i, dir) {
+  const list = plansFor(g), from = S.cur[g];
+  if (i < 0 || i >= list.length || i === from) return;
+  save();                                          // 지금 안을 저장하고
+  S.cur[g] = i; S.picks[g] = list[i].picks; S.locks[g] = list[i].locks;
+  slideDir = dir || (i > from ? 1 : -1);
+  save(); render();
+}
+function addPlan(g, copy) {
+  const list = plansFor(g);
+  if (list.length >= MAX_PLANS) { toast(`안은 ${MAX_PLANS}개까지 만들 수 있어요`); return; }
+  save();
+  const cur = list[S.cur[g]], names = new Set(list.map(p => p.name));
+  let k = list.length + 1;
+  while (names.has(`${k}안`)) k++;
+  const name = `${k}안`;
+  list.push({ name, picks: copy ? { ...cur.picks } : singlesFor(g), locks: copy ? { ...cur.locks } : {} });
+  usePlan(g, list.length - 1, 1);
+  toast(copy ? `복제했어요: ${cur.name} → ${name}` : `새 안: ${name}`);
+}
+function removePlan(g) {
+  const list = plansFor(g);
+  if (list.length < 2) return;
+  const i = S.cur[g], gone = list[i].name;
+  list.splice(i, 1);
+  const j = Math.max(0, i - 1);
+  S.cur[g] = j; S.picks[g] = list[j].picks; S.locks[g] = list[j].locks;
+  slideDir = -1; save(); render(); toast(`지웠어요: ${gone}`);
+}
+function renamePlan(g, name) {
+  const v = String(name).replace(/\s+/g, ' ').trim().slice(0, 20);
+  if (v) plansFor(g)[S.cur[g]].name = v;
+  save(); render();
+}
+const PEN_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+function plansHTML(g) {
+  const list = plansFor(g), ci = S.cur[g];
+  return `<div class="pl-tabs" role="tablist" aria-label="시간표 안">`
+    + list.map((pl, i) => `<button type="button" class="pl-tab" role="tab" data-i="${i}" aria-selected="${i === ci}" title="${esc(pl.name)}">${i + 1}</button>`).join('')
+    + (list.length < MAX_PLANS ? `<button type="button" class="pl-tab pl-add" data-act="add" title="새 안 만들기" aria-label="새 안 만들기">+</button>` : '')
+    + `<span class="pl-nav"><button type="button" data-act="prev" aria-label="이전 안"${ci === 0 ? ' disabled' : ''}>‹</button>`
+    + `<button type="button" data-act="next" aria-label="다음 안"${ci === list.length - 1 ? ' disabled' : ''}>›</button></span></div>`
+    + `<div class="pl-head"><button type="button" class="pl-name" data-act="rename" title="눌러서 이름 바꾸기"><span>${esc(list[ci].name)}</span>${PEN_SVG}</button>`
+    + `<button type="button" class="pl-act" data-act="dup" title="지금 안을 그대로 복제">복제</button>`
+    + (list.length > 1 ? `<button type="button" class="pl-act" data-act="del" title="지금 안 지우기">지우기</button>` : '')
+    + `</div>`;
+}
 const LOCK_SVG = on => on
   ? '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="7" width="10" height="7.5" rx="1.6" fill="currentColor"/><path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2" stroke="currentColor" stroke-width="1.7"/></svg>'
   : '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3.7" y="7.6" width="8.6" height="6.3" rx="1.3" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 7.6V5a2.8 2.8 0 0 1 5.5-.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
@@ -754,6 +855,9 @@ function render() {
   hoverK = null;
 
   // 내 시간표
+  const plist = plansFor(g);
+  $('plans').innerHTML = plansHTML(g);
+  $('mineT').innerHTML = plist.length > 1 ? `내 시간표<small>${esc(plist[S.cur[g]].name)}</small>` : '내 시간표';
   let sum = 0;
   $('mineList').innerHTML = blocks.map(blk => {
     const r = picked[blk.b];
@@ -777,7 +881,54 @@ function render() {
   $('sumBox').classList.toggle('ok', !!mn && sum >= mn);
   $('sumBox').title = mn ? (sum < mn ? `이번 학기 최소 ${mn}학점, ${mn - sum}학점 더 필요` : `이번 학기 최소 ${mn}학점 충족`) : '';
   if (dropped.length) { toast(`블록이 없어져서 뺐어요: ${dropped.join(', ')}`); dropped.length = 0; }
+  if (slideDir) {
+    const ml = $('mineList');
+    ml.classList.remove('slide-l', 'slide-r'); void ml.offsetWidth;
+    ml.classList.add(slideDir > 0 ? 'slide-l' : 'slide-r');
+    slideDir = 0;
+  }
 }
+
+// 안 탭, 넘기기, 이름 바꾸기, 복제, 지우기
+let plDelT;
+$('plans').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const g = S.grade;
+  if (b.dataset.i != null) { usePlan(g, +b.dataset.i); return; }
+  const act = b.dataset.act;
+  if (act === 'add') addPlan(g, false);
+  else if (act === 'dup') addPlan(g, true);
+  else if (act === 'prev') usePlan(g, S.cur[g] - 1, -1);
+  else if (act === 'next') usePlan(g, S.cur[g] + 1, 1);
+  else if (act === 'rename') startRename(b);
+  else if (act === 'del') {
+    if (!b.classList.contains('arm')) {
+      b.classList.add('arm'); b.textContent = '한 번 더';
+      clearTimeout(plDelT); plDelT = setTimeout(() => { b.classList.remove('arm'); b.textContent = '지우기'; }, 2500);
+      return;
+    }
+    clearTimeout(plDelT); removePlan(g);
+  }
+});
+function startRename(btn) {
+  const g = S.grade, inp = document.createElement('input');
+  inp.className = 'pl-input'; inp.id = 'planName'; inp.maxLength = 20; inp.value = plansFor(g)[S.cur[g]].name;
+  inp.setAttribute('aria-label', '안 이름');
+  btn.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const finish = ok => { if (done) return; done = true; if (ok) renamePlan(g, inp.value); else render(); };
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') { e.stopPropagation(); finish(false); } });
+  inp.addEventListener('blur', () => finish(true));
+}
+// 폰: 내 시간표를 옆으로 밀어 안 넘기기
+let plTx = null, plTy = null;
+$('mineList').addEventListener('touchstart', e => { plTx = e.touches[0].clientX; plTy = e.touches[0].clientY; }, { passive: true });
+$('mineList').addEventListener('touchend', e => {
+  if (plTx == null) return;
+  const dx = e.changedTouches[0].clientX - plTx, dy = e.changedTouches[0].clientY - plTy;
+  plTx = plTy = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) usePlan(S.grade, S.cur[S.grade] + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
+}, { passive: true });
 
 let toastT;
 function toast(msg) {
@@ -881,7 +1032,7 @@ $('copy').addEventListener('click', () => {
     sum += r.c;
     return `${blk.b}\t${r.n}\t${r.t.join(', ')}\t${r.c}학점`;
   });
-  const text = `${DATA.year}-${DATA.term} ${g}학년 예비수강신청\n${lines.join('\n')}\n합계 ${sum}학점`;
+  const text = `${DATA.year}-${DATA.term} ${g}학년 예비수강신청 (${plansFor(g)[S.cur[g]].name})\n${lines.join('\n')}\n합계 ${sum}학점`;
   const fallback = () => {
     const ta = document.createElement('textarea');
     ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
