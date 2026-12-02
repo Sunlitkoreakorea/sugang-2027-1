@@ -497,11 +497,17 @@ async function parseList(buf, baseList, levels = {}) {
     if (status === 'del') chg = ['블록 삭제'];
     else if (status === 'new') chg = ['새 과목'];
     else if (status === 'chg' && !chg.length) {
-      const old = base.get(grades.join(',') + '|' + cleanS(b) + '|' + name);
+      let old = base.get(grades.join(',') + '|' + cleanS(b) + '|' + name);
+      if (!old) {                      // 학년만 바뀐 줄: 같은 블록, 같은 과목명을 찾는다
+        for (const [k, v] of base) {
+          const [bg, bb, bn] = k.split('|');
+          if (bb === cleanS(b) && bn === name) { chg.push(`${bg}학년 → ${grades.join(',')}학년`); old = v; break; }
+        }
+      }
       if (old) {
         const [oc, ot, op] = old, nt = ntags.map(x => x[0]);
         if (oc !== credit) chg.push(`${oc}→${c}학점`);
-        if (JSON.stringify(ot) !== JSON.stringify(nt)) chg.push(ot.every(x => nt.includes(x)) && new Set(ot).size < new Set(nt).size ? '개설 조건 추가' : '개설 조건 바뀜');
+        if (JSON.stringify(ot) !== JSON.stringify(nt)) chg.push(!nt.length ? '개설 조건 없어짐' : ot.every(x => nt.includes(x)) && new Set(ot).size < new Set(nt).size ? '개설 조건 추가' : '개설 조건 바뀜');
         if (JSON.stringify(op) !== JSON.stringify(ppl)) chg.push('선생님 바뀜');
       }
       if (!chg.length) chg = ['바뀜'];

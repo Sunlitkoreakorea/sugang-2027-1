@@ -168,12 +168,19 @@ for row in cells[hi + 1:]:
         chg = ['새 과목']
     elif status == 'chg' and not chg:
         old = base.get((tuple(grades), clean(b), name))
+        if not old:                      # 학년만 바뀐 줄: 같은 블록, 같은 과목명을 찾는다
+            for (bg, bb, bn), v in base.items():
+                if bb == clean(b) and bn == name:
+                    chg.append(f"{','.join(map(str, bg))}학년 → {','.join(map(str, grades))}학년")
+                    old = v
+                    break
         if old:
             oc, ot, op = old
+            nt = [x[0] for x in tags]
             if oc != int(c):
                 chg.append(f'{oc}→{c}학점')
-            if ot != [x[0] for x in tags]:
-                chg.append('개설 조건 추가' if set(ot) < {x[0] for x in tags} else '개설 조건 바뀜')
+            if ot != nt:
+                chg.append('개설 조건 없어짐' if not nt else '개설 조건 추가' if set(ot) < set(nt) else '개설 조건 바뀜')
             if op != people(t1, t2):
                 chg.append('선생님 바뀜')
         chg = chg or ['바뀜']
