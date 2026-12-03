@@ -94,8 +94,6 @@ def people(main, co):
 
 
 wb = openpyxl.load_workbook(src, data_only=True)
-ws = wb.worksheets[0]
-cells = [row[:8] for row in ws.iter_rows()]
 
 
 def fill_key(c):
@@ -106,8 +104,22 @@ def fill_key(c):
     return (col.type, col.rgb if col.type == 'rgb' else (col.theme if col.type == 'theme' else col.indexed), round(col.tint or 0, 2))
 
 
-# 머리 행 찾기 + 그 위의 색 범례
-hi = next(i for i, row in enumerate(cells[:10]) if tuple(clean(c.value) for c in row) == EXPECT)
+# 시트 고르기: 목록 머리가 있는 시트 중 색 범례(변경 있음/신규 추가/블록 삭제)가 있는 첫 시트,
+# 없으면 목록 머리가 있는 첫 시트. 최종 목록 파일은 '최종 목록'(깨끗한 표)과 '1차 목록 (수정됨)'(색 표시) 두 시트라
+# 바뀐 곳 태그를 살리려고 뒤쪽을 고른다. 두 시트의 남는 과목은 같다(12/3 확인).
+cells = hi = None
+for ws in wb.worksheets:
+    cs = [row[:8] for row in ws.iter_rows()]
+    h = next((i for i, row in enumerate(cs[:10]) if tuple(clean(c.value) for c in row) == EXPECT), None)
+    if h is None:
+        continue
+    marked = any(fill_key(c) and clean(c.value) for row in cs[:h] for c in row)
+    if cells is None:
+        cells, hi = cs, h
+    if marked:
+        cells, hi = cs, h
+        break
+assert cells is not None, '목록 머리(년도, 학기, 학년, 블록…)가 있는 시트가 없음'
 legend = {}
 for row in cells[:hi]:
     for c in row:

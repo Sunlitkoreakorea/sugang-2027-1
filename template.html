@@ -416,12 +416,15 @@ async function readSheet(buf) {
 
   const wbx = await txt('xl/workbook.xml');
   if (!wbx) throw new Error('.xlsx 파일이 아니거나 깨졌어요');
-  const sheet0 = tags(xml(wbx), 'sheet')[0];
-  const rid = sheet0 && (sheet0.getAttribute('r:id') || sheet0.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
   const relx = await txt('xl/_rels/workbook.xml.rels');
-  const rel = relx && tags(xml(relx), 'Relationship').find(r => r.getAttribute('Id') === rid);
-  let target = rel ? rel.getAttribute('Target') : 'worksheets/sheet1.xml';
-  target = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
+  const rels = relx ? tags(xml(relx), 'Relationship') : [];
+  const targets = tags(xml(wbx), 'sheet').map(sh => {
+    const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    const rel = rels.find(r => r.getAttribute('Id') === rid);
+    const t = rel ? rel.getAttribute('Target') : 'worksheets/sheet1.xml';
+    return t.startsWith('/') ? t.slice(1) : 'xl/' + t.replace(/^\.\//, '');
+  });
+  if (!targets.length) targets.push('xl/worksheets/sheet1.xml');
 
   const ssx = await txt('xl/sharedStrings.xml');
   const ss = ssx ? tags(xml(ssx), 'si').map(si => tags(si, 't').map(t => t.textContent).join('')) : [];
@@ -441,10 +444,8 @@ async function readSheet(buf) {
     xfFill = tags(tags(st, 'cellXfs')[0], 'xf').map(x => +(x.getAttribute('fillId') || 0));
   }
 
-  const shx = await txt(target);
-  if (!shx) throw new Error('시트를 찾지 못했어요');
   const colIdx = ref => { let n = 0; for (const ch of ref.replace(/\d+$/, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
-  return tags(xml(shx), 'row').map(row => {
+  const gridOf = shx => tags(xml(shx), 'row').map(row => {
     const cells = [];
     for (const c of tags(row, 'c')) {
       const t = c.getAttribute('t'), vEl = tags(c, 'v')[0];
@@ -456,6 +457,21 @@ async function readSheet(buf) {
     }
     return cells;
   });
+  // build.py와 같은 시트 고르기: 목록 머리가 있는 시트 중 색 범례가 있는 첫 시트, 없으면 머리가 있는 첫 시트
+  let first = null;
+  for (const t of targets) {
+    const shx = await txt(t);
+    if (!shx) continue;
+    const g = gridOf(shx);
+    const h = g.slice(0, 10).findIndex(r => LIST_HEAD.every((name, i) => cleanS(r[i] && r[i].v) === name));
+    if (h < 0) continue;
+    if (!first) first = g;
+    if (g.slice(0, h).some(r => r.some(c => c && c.f && cleanS(c.v)))) return g;
+  }
+  if (first) return first;
+  const shx0 = await txt(targets[0]);
+  if (!shx0) throw new Error('시트를 찾지 못했어요');
+  return gridOf(shx0);
 }
 
 async function parseList(buf, baseList, levels = {}) {
