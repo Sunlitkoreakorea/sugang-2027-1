@@ -510,22 +510,30 @@ async function parseList(buf, baseList, levels = {}) {
     const credit = parseInt(String(c), 10);
     if (!grades.length || isNaN(credit)) continue;
     const ppl = peopleOf(t1, t2);
+    let onName = olds[5] ? splitName(olds[5])[0] : null;
     if (status === 'del') chg = ['블록 삭제'];
     else if (status === 'new') chg = ['새 과목'];
-    else if (status === 'chg' && !chg.length) {
-      let old = base.get(grades.join(',') + '|' + cleanS(b) + '|' + name);
-      if (!old) {                      // 학년만 바뀐 줄: 같은 블록, 같은 과목명을 찾는다
-        for (const [k, v] of base) {
-          const [bg, bb, bn] = k.split('|');
-          if (bb === cleanS(b) && bn === name) { chg.push(`${bg}학년 → ${grades.join(',')}학년`); old = v; break; }
-        }
+    else if (status === 'chg') {
+      // build.py와 같은 순서로 처음 목록의 옛 모습 찾기 (baseList 항목: [학년들, 블록, 과목명, 학점, 태그, 선생님])
+      const blocks = [cleanS(b), ...(olds[3] ? [olds[3]] : [])];
+      const gt = grades.join(','), pj = JSON.stringify(ppl), nt = ntags.map(x => x[0]);
+      const front = [], back = [];
+      let hit = null;
+      for (const bb of blocks) { hit = baseList.find(e => e[0].join(',') === gt && e[1] === bb && e[2] === name) || null; if (hit) break; }
+      if (!hit && !olds[5]) {
+        const cands = baseList.filter(e => blocks.includes(e[1]) && JSON.stringify(e[5]) === pj);
+        hit = cands.find(e => e[2] === name) || cands.find(e => e[0].join(',') === gt) || cands[0] || null;
       }
-      if (old) {
-        const [oc, ot, op] = old, nt = ntags.map(x => x[0]);
-        if (oc !== credit) chg.push(`${oc}→${c}학점`);
-        if (JSON.stringify(ot) !== JSON.stringify(nt)) chg.push(!nt.length ? '개설 조건 없어짐' : ot.every(x => nt.includes(x)) && new Set(ot).size < new Set(nt).size ? '개설 조건 추가' : '개설 조건 바뀜');
-        if (JSON.stringify(op) !== JSON.stringify(ppl)) chg.push('선생님 바뀜');
+      if (!hit && !olds[5]) hit = baseList.find(e => blocks.includes(e[1]) && e[2] === name) || null;
+      if (hit) {
+        const [hg, , hn, oc, ot, op] = hit;
+        if (hn !== name) { front.push(`${hn}에서 바뀜`); onName = hn; }
+        if (hg.join(',') !== gt) front.push(`${hg.join(',')}학년 → ${gt}학년`);
+        if (oc !== credit && !olds[4]) back.push(`${oc}→${c}학점`);
+        if (JSON.stringify(ot) !== JSON.stringify(nt)) back.push(!nt.length ? '개설 조건 없어짐' : ot.every(x => nt.includes(x)) && new Set(ot).size < new Set(nt).size ? '개설 조건 추가' : '개설 조건 바뀜');
+        if (JSON.stringify(op) !== pj && !(olds[6] || olds[7])) back.push('선생님 바뀜');
       }
+      chg = [...front, ...chg, ...back];
       if (!chg.length) chg = ['바뀜'];
     }
     const row = { g: grades, b: cleanS(b), c: credit, n: name, t: ppl, x: ntags, a: areaOf(name) || 'research' };
@@ -533,7 +541,7 @@ async function parseList(buf, baseList, levels = {}) {
     if (lv) row.lv = lv;
     if (chg.length) row.d = chg;
     if (status === 'del') row.del = 1;
-    if (olds[5]) row.on = splitName(olds[5])[0];
+    if (onName) row.on = onName;
     row._st = status;
     data.push(row);
   }
@@ -552,10 +560,10 @@ function labelFromName(name) {
   const round = (s.match(/(\d)\s*차/) || [])[1];
   const md = s.match(/(?:^|[^\d])(1[0-2]|0?[1-9])([0-3]\d)(?=\D|$)/);
   const fix = /수정/.test(s);
-  const parts = [round ? `${round}차` : '올린 목록'];
+  const parts = [round ? `${round}차` : /최종/.test(s) ? '최종' : '올린 목록'];
   if (md) parts.push(`${+md[1]}/${+md[2]}`);
   if (fix) parts.push('수정');
-  if (round && !md && !fix) parts.push('목록');
+  if ((round || /최종/.test(s)) && !md && !fix) parts.push('목록');
   return parts.join(' ');
 }
 

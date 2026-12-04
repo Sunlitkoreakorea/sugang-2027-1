@@ -174,28 +174,45 @@ for row in cells[hi + 1:]:
         if olds[i]:
             chg.append(f'{nm} 바뀜')
     grades = [int(x) for x in re.findall(r'\d', str(g))]
+    on_name = split_name(olds[5])[0] if olds[5] else None
     if status == 'del':
         chg = ['블록 삭제']
     elif status == 'new':
         chg = ['새 과목']
-    elif status == 'chg' and not chg:
-        old = base.get((tuple(grades), clean(b), name))
-        if not old:                      # 학년만 바뀐 줄: 같은 블록, 같은 과목명을 찾는다
-            for (bg, bb, bn), v in base.items():
-                if bb == clean(b) and bn == name:
-                    chg.append(f"{','.join(map(str, bg))}학년 → {','.join(map(str, grades))}학년")
-                    old = v
-                    break
-        if old:
-            oc, ot, op = old
-            nt = [x[0] for x in tags]
-            if oc != int(c):
-                chg.append(f'{oc}→{c}학점')
+    elif status == 'chg':
+        # 처음 목록에서 이 줄의 옛 모습 찾기
+        #  ① 학년 + 블록(지금 또는 옮기기 전) + 과목명이 같은 줄
+        #  ② 과목명 화살표가 없으면: 같은 블록, 같은 선생님 → 이름이 같으면 학년만, 다르면 이름이 바뀐 것
+        #     (학교 파일은 이름을 화살표 없이 바꾸기도 함: 문학과 해석 → 문학과 문화비평)
+        #  ③ 같은 블록, 같은 과목명(선생님이 달라도) → 학년만 바뀐 것
+        blocks = [clean(b)] + ([olds[3]] if olds[3] else [])
+        ppl, nt, gt = people(t1, t2), [x[0] for x in tags], tuple(grades)
+        front, back, key = [], [], None
+        for bb in blocks:
+            if (gt, bb, name) in base:
+                key = (gt, bb, name)
+                break
+        if key is None and not olds[5]:
+            cands = [k for k, v in base.items() if k[1] in blocks and v[2] == ppl]
+            key = (next((k for k in cands if k[2] == name), None)
+                   or next((k for k in cands if k[0] == gt), None)
+                   or (cands[0] if cands else None))
+        if key is None and not olds[5]:
+            key = next((k for k in base if k[1] in blocks and k[2] == name), None)
+        if key is not None:
+            if key[2] != name:
+                front.append(f'{key[2]}에서 바뀜')
+                on_name = key[2]
+            if key[0] != gt:
+                front.append(f"{','.join(map(str, key[0]))}학년 → {','.join(map(str, grades))}학년")
+            oc, ot, op = base[key]
+            if oc != int(c) and not olds[4]:
+                back.append(f'{oc}→{c}학점')
             if ot != nt:
-                chg.append('개설 조건 없어짐' if not nt else '개설 조건 추가' if set(ot) < set(nt) else '개설 조건 바뀜')
-            if op != people(t1, t2):
-                chg.append('선생님 바뀜')
-        chg = chg or ['바뀜']
+                back.append('개설 조건 없어짐' if not nt else '개설 조건 추가' if set(ot) < set(nt) else '개설 조건 바뀜')
+            if op != ppl and not (olds[6] or olds[7]):
+                back.append('선생님 바뀜')
+        chg = front + chg + back or ['바뀜']
     if chg:
         changes.append(f'{g}/{clean(b)} {name}: {", ".join(chg)}')
     data.append({
@@ -209,7 +226,7 @@ for row in cells[hi + 1:]:
         **({'lv': LEVELS[re.sub(r'\s+', '', name)]} if re.sub(r'\s+', '', name) in LEVELS else {}),
         **({'d': chg} if chg else {}),
         **({'del': 1} if status == 'del' else {}),
-        **({'on': split_name(olds[5])[0]} if olds[5] else {}),   # 바뀌기 전 이름 (저장된 선택 다시 잡기용)
+        **({'on': on_name} if on_name else {}),   # 바뀌기 전 이름 (저장된 선택 다시 잡기용)
         '_st': status,
     })
 
