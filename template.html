@@ -340,6 +340,9 @@ function blockSort(a, b) {
 
 // 학년별 화면 자료 (블록 → 과목들), 서명 → 행
 const VIEW = {}, SIG = {}, DEAD = {};
+// 학교 파일에는 있지만 안 열리는 것으로 정해져 사이트에서 뺀 과목 [블록, 과목명] (올린 목록에도 적용)
+const DROP = [['G1', 'AP 화학 II']];
+const isDropped = r => DROP.some(([b, n]) => r.b === b && r.n === n);
 function loadRows(rows) {
  ROWS = rows.map((r, i) => ({ ...r, id: i, k: r.n, sig: r.b + '|' + r.n + '|' + r.t.join(',') }));
  for (const g of [1, 2, 3]) {
@@ -347,6 +350,7 @@ function loadRows(rows) {
   SIG[g] = new Map(); DEAD[g] = new Map();
   for (const r of ROWS) {
     if (!r.g.includes(g)) continue;
+    if (isDropped(r)) { DEAD[g].set(r.sig, r); continue; }   // 골라 둔 사람에게는 '없어져서 뺐어요' 알림
     if (!map.has(r.b)) map.set(r.b, { rows: [], gone: [] });
     if (r.del) { map.get(r.b).gone.push(r); DEAD[g].set(r.sig, r); continue; }   // 수정본에서 '블록 삭제'된 행
     map.get(r.b).rows.push(r);
