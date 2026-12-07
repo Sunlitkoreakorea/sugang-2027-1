@@ -137,7 +137,15 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 .tile.taken,.row.has-pick .tile.taken{opacity:.3}
 .tile.taken:hover{opacity:.85}
 .tw{position:relative;display:grid;min-width:0}
-.tw>.tile{padding-right:40px}
+.tw>.tile.on{padding-right:40px}
+.xbtn{position:absolute;top:-8px;right:-8px;width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--muted);display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity .12s;z-index:1}
+.tw:hover .xbtn,.xbtn:focus-visible{opacity:1}
+.xbtn:hover{color:var(--accent);border-color:var(--accent)}
+.xbtn[aria-pressed="true"]{opacity:1;background:var(--accent);border-color:var(--accent);color:#fff}
+@media (hover:none){.xbtn{opacity:.5}}
+.tile.xed,.row.has-pick .tile.xed{opacity:.4;background:transparent;outline:1px dashed var(--line);outline-offset:-1px;cursor:default}
+.tile.xed:hover,.row.has-pick .tile.xed:hover{opacity:.65;background:transparent}
+.tile.xed .nm{text-decoration:line-through}
 .lockbtn{position:absolute;top:6px;right:6px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--bg);opacity:.55;cursor:pointer;display:grid;place-items:center}
 .lockbtn:hover,.lockbtn:focus-visible{opacity:1}
 .lockbtn[aria-pressed="true"]{opacity:1;color:var(--accent)}
@@ -199,6 +207,10 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
 .mine-list .none .mn{color:var(--muted);font-weight:400}
 .mc{font-family:var(--mono);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 .mine-act{display:flex;gap:8px;padding:6px 16px 16px}
+.xline{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 16px 4px;padding:6px 0 2px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.xline[hidden]{display:none}
+.xline button{border:0;background:transparent;font:inherit;font-weight:600;color:var(--fg);cursor:pointer;padding:4px 0}
+.xline button.arm{color:var(--accent)}
 .mine-act button{flex:1;height:36px;border-radius:9px;border:1px solid var(--line);background:transparent;font-weight:600;cursor:pointer}
 .mine-act #copy{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 .mine-act #clear.arm{color:var(--accent);border-color:var(--accent)}
@@ -290,6 +302,7 @@ h1 .sub{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;letter
       <div class="plans" id="plans"></div>
       <ol class="mine-list" id="mineList"></ol>
       <div class="grad" id="grad"></div>
+      <div class="xline" id="xline" hidden><span id="xcnt"></span><button id="xclear" type="button">모두 풀기</button></div>
       <div class="mine-act">
         <button id="copy" type="button">복사</button>
         <button id="clear" type="button">비우기</button>
@@ -739,6 +752,8 @@ function picksFor(g) {
   return p;
 }
 const locksFor = g => (S.locks[g] ||= {});
+// X표: 안 들을 과목. 시간표 안과 상관없이 학년마다 하나, { sig: 1 }
+const exFor = g => ((S.ex && typeof S.ex === 'object' ? S.ex : (S.ex = {}))[g] ||= {});
 function singlesFor(g) {
   const p = {};
   for (const blk of VIEW[g]) if (blk.rows.length === 1) p[blk.b] = blk.rows[0].sig;
@@ -800,6 +815,12 @@ function plansHTML(g) {
 const LOCK_SVG = on => on
   ? '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="7" width="10" height="7.5" rx="1.6" fill="currentColor"/><path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2" stroke="currentColor" stroke-width="1.7"/></svg>'
   : '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3.7" y="7.6" width="8.6" height="6.3" rx="1.3" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 7.6V5a2.8 2.8 0 0 1 5.5-.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+function toggleX(sig) {
+  const g = S.grade, ex = exFor(g), r = SIG[g].get(sig);
+  if (!r) return;
+  if (ex[sig]) { delete ex[sig]; toast(`${r.n} X표 풀었어요`); } else { ex[sig] = 1; toast(`${r.b} ${r.n} X표`); }
+  save(); render();
+}
 function toggleLock(b) {
   const g = S.grade, p = picksFor(g), lk = locksFor(g);
   if (!p[b]) return;
@@ -828,24 +849,29 @@ function goneHTML(r, blkB, offered) {
     + `<span class="tags">${tags.join('')}</span></div>`;
 }
 
-function tileHTML(r, blkB, picked, takenAt, offered, short, lockedB) {
+const X_SVG = '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2L2 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+function tileHTML(r, blkB, picked, takenAt, offered, short, lockedB, xedB) {
   const on = picked[blkB] === r;
+  const x = !on && xedB;
   const tb = takenAt[r.k];
-  const taken = !on && tb && tb !== blkB;
-  const also = [...offered[r.k]].filter(b => b !== blkB).sort(blockSort);
+  const taken = !on && !x && tb && tb !== blkB;
+  const also = [...(offered[r.k] || [])].filter(b => b !== blkB).sort(blockSort);
   const tags = r.x.map(([s, full]) => `<em title="${esc(full)}">${esc(s)}</em>`);
   if (r.d) tags.unshift(...r.d.map(s => `<em class="chg" title="수정본에서 바뀐 곳">${esc(s)}</em>`));
   if (short && short.has(gradGroup(r)) && !on) tags.unshift(`<em class="need" title="${gradGroup(r)} 학점이 졸업 기준보다 모자람">졸업에 필요</em>`);
   const pt = preTag(r); if (pt) tags.unshift(pt);
   if (r.g.length > 1) tags.push(`<em class="mix">${r.g.join(',')}학년</em>`);
-  const btn = `<button class="tile${on ? ' on' : ''}${on && lockedB ? ' locked' : ''}${taken ? ' taken' : ''}" type="button" data-sig="${esc(r.sig)}" data-k="${esc(r.k)}" style="--ac:var(--a-${r.a})" aria-pressed="${on}">`
+  const btn = `<button class="tile${on ? ' on' : ''}${on && lockedB ? ' locked' : ''}${taken ? ' taken' : ''}${x ? ' xed' : ''}" type="button" data-sig="${esc(r.sig)}" data-k="${esc(r.k)}" style="--ac:var(--a-${r.a})" aria-pressed="${on}"${x ? ' aria-disabled="true"' : ''}>`
     + `<span class="nm"><i class="dot"></i>${esc(r.n)}</span>`
     + crHTML(r)
     + `<span class="who">${esc(r.t.join(', '))}</span>`
     + (also.length ? `<span class="also" title="다른 블록에도 열림">${also.map(b => `<b${tb === b ? ' class="hit"' : ''}>${b}</b>`).join('')}</span>` : '')
     + (tags.length ? `<span class="tags">${tags.join('')}</span>` : '')
     + `</button>`;
-  if (!on) return btn;
+  if (!on) {
+    const xt = x ? 'X표 풀기' : 'X표 치기';
+    return `<div class="tw">${btn}<button class="xbtn" type="button" data-x="${esc(r.sig)}" aria-pressed="${!!x}" title="${xt}" aria-label="${esc(r.n)} ${xt}">${X_SVG}</button></div>`;
+  }
   const lt = lockedB ? '고정 풀기' : '이 과목 고정';
   return `<div class="tw">${btn}<button class="lockbtn" type="button" data-lock="${blkB}" aria-pressed="${!!lockedB}" title="${lt}" aria-label="${lt}">${LOCK_SVG(lockedB)}</button></div>`;
 }
@@ -854,9 +880,10 @@ function render() {
   const g = S.grade, blocks = VIEW[g], p = picksFor(g);
   for (const b of $('grades').children) b.setAttribute('aria-selected', String(+b.dataset.g === g));
 
-  const picked = {}, takenAt = {}, offered = {}, lk = locksFor(g);
+  const picked = {}, takenAt = {}, offered = {}, lk = locksFor(g), ex = exFor(g);
   for (const b in p) { const r = SIG[g].get(p[b]); picked[b] = r; takenAt[r.k] = b; }
-  for (const blk of blocks) for (const r of blk.rows) (offered[r.k] ||= new Set()).add(blk.b);
+  for (const blk of blocks) for (const r of blk.rows)
+    if (!ex[r.sig] || picked[blk.b] === r) (offered[r.k] ||= new Set()).add(blk.b);   // X표 친 블록은 '다른 블록' 표시에서 뺀다
   writeExport();
   const G = gradNeeds(g, picked);
   preCtx = prereqContext(g);
@@ -872,7 +899,7 @@ function render() {
   let shown = 0, total = 0;
   const html = blocks.map(blk => {
     total += blk.rows.length;
-    const tiles = blk.rows.filter(r => matches(r, words)).map(r => tileHTML(r, blk.b, picked, takenAt, offered, G.short, !!lk[blk.b]));
+    const tiles = blk.rows.filter(r => matches(r, words)).map(r => tileHTML(r, blk.b, picked, takenAt, offered, G.short, !!lk[blk.b], !!ex[r.sig]));
     shown += tiles.length;
     const gone = blk.gone.filter(r => matches(r, words)).map(r => goneHTML(r, blk.b, offered));
     if (!tiles.length && !gone.length) return '';
@@ -905,6 +932,9 @@ function render() {
     return r ? `<i class="on" style="--ac:var(--a-${r.a})" title="${blk.b}"></i>` : `<i title="${blk.b}"></i>`;
   }).join('');
   $('sum').textContent = sum;
+  const xn = blocks.reduce((n, blk) => n + blk.rows.filter(r => ex[r.sig]).length, 0);
+  $('xline').hidden = !xn;
+  $('xcnt').textContent = `X표 ${xn}개`;
   const mn = SEM_MIN[g];
   $('semMin').textContent = mn ? `/ ${mn}` : '';
   $('sumBox').classList.toggle('low', !!mn && sum < mn);
@@ -969,6 +999,13 @@ function toast(msg) {
 
 // 과목 고르기
 $('board').addEventListener('click', e => {
+  const xb = e.target.closest('.xbtn');
+  if (xb) {
+    toggleX(xb.dataset.x);
+    const again = $('board').querySelector(`.xbtn[data-x="${CSS.escape(xb.dataset.x)}"]`);
+    if (again) again.focus({ preventScroll: true });
+    return;
+  }
   const lb = e.target.closest('.lockbtn');
   if (lb) {
     toggleLock(lb.dataset.lock);
@@ -979,6 +1016,7 @@ $('board').addEventListener('click', e => {
   const t = e.target.closest('.tile'); if (!t) return;
   const g = S.grade, p = picksFor(g), r = SIG[g].get(t.dataset.sig); if (!r) return;
   const lk = locksFor(g);
+  if (exFor(g)[r.sig] && p[r.b] !== r.sig) { toast('X표 친 과목이에요'); return; }
   if (lk[r.b]) { toast(p[r.b] === r.sig ? '고정을 풀어야 뺄 수 있어요' : `${r.b} 블록은 고정돼 있어요`); return; }
   if (p[r.b] === r.sig) delete p[r.b];
   else {
@@ -1003,7 +1041,7 @@ $('board').addEventListener('mouseover', e => {
   hoverK = k;
   $('board').querySelectorAll('.tile.same').forEach(x => x.classList.remove('same'));
   if (!k) return;
-  const list = $('board').querySelectorAll(`.tile[data-k="${CSS.escape(k)}"]`);
+  const list = $('board').querySelectorAll(`.tile[data-k="${CSS.escape(k)}"]:not(.xed)`);
   if (list.length > 1) list.forEach(x => x.classList.add('same'));
 });
 $('board').addEventListener('mouseleave', () => {
@@ -1086,6 +1124,20 @@ $('clear').addEventListener('click', e => {
   delete S.picks[g]; picksFor(g); Object.assign(S.picks[g], keep);
   S.locks[g] = Object.fromEntries(Object.keys(keep).map(b => [b, 1]));   // picksFor가 정리하며 지운 고정 되살리기
   save(); render(); toast(Object.keys(keep).length ? '고정한 과목만 남기고 비웠어요' : '비웠어요');
+});
+
+let xArmT;
+$('xclear').addEventListener('click', e => {
+  const btn = e.currentTarget;
+  if (!btn.classList.contains('arm')) {
+    btn.classList.add('arm'); btn.textContent = '한 번 더';
+    clearTimeout(xArmT); xArmT = setTimeout(() => { btn.classList.remove('arm'); btn.textContent = '모두 풀기'; }, 2500);
+    return;
+  }
+  clearTimeout(xArmT); btn.classList.remove('arm'); btn.textContent = '모두 풀기';
+  const g = S.grade, ex = exFor(g), n = VIEW[g].reduce((m, blk) => m + blk.rows.filter(r => ex[r.sig]).length, 0);
+  S.ex[g] = {};
+  save(); render(); toast(`X표 ${n}개 풀었어요`);
 });
 
 // 머리, 아래 막대 높이 → 스크롤 여백
