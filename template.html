@@ -340,17 +340,44 @@ function blockSort(a, b) {
 
 // 학년별 화면 자료 (블록 → 과목들), 서명 → 행
 const VIEW = {}, SIG = {}, DEAD = {};
-// 학교 파일에는 있지만 안 열리는 것으로 정해져 사이트에서 뺀 과목 [블록, 과목명] (올린 목록에도 적용)
-const DROP = [['G1', 'AP 화학 II']];
-const isDropped = r => DROP.some(([b, n]) => r.b === b && r.n === n);
+// 학교 파일 밖에서 온 변경 (12/7 예비수강신청 중간 안내). 올린 목록에도 적용하고, 이미 반영된 목록이면 바뀌는 것 없음.
+const NOTICE = {
+  drop: [['G1', 'AP 화학 II'], ['K', '동아시아 역사 기행'], ['L', '동아시아 역사 기행'], ['M', '서양철학개론'],
+         ['K', '현대 물리학 I'], ['L', '현대 물리학 I'], ['L', '은하와 우주론']],          // 미리 폐강 [블록, 과목명]
+  rename: [{ from: '문학에세이 쓰기', t: '윤승길', n: 'Writing about Literature', c: 4, a: 'english' }],
+  add: [{ g: [2, 3], b: 'G1', c: 4, n: '화학 세미나', t: ['장원형'], x: [], a: 'science', lv: 400, d: ['새 과목'] }],
+};
+const sigOf = r => r.b + '|' + r.n + '|' + r.t.join(',');
+function applyNotice(rows) {
+  const isDrop = r => !r.del && NOTICE.drop.some(([b, n]) => r.b === b && r.n === n);
+  const dropped = rows.filter(isDrop);
+  let out = rows.filter(r => !isDrop(r)).map(r => {
+    const rn = NOTICE.rename.find(x => r.n === x.from && r.t.includes(x.t));
+    return rn ? { ...r, n: rn.n, c: rn.c, a: rn.a, on: r.n, d: [...(r.d || []), `${r.n}에서 바뀜`] } : r;
+  });
+  for (const a of NOTICE.add) if (!out.some(r => !r.del && r.b === a.b && r.n === a.n)) out.push({ ...a });
+  // 폐강으로 한 블록만 남은 과목은 'N개 블록만 개설' 같은 조건을 뗀다
+  const cap = s => { const m = s.match(/(\d)개 블록만 개설|(\d)개만 개설/); return m ? +(m[1] || m[2]) : /둘 중 하나만 개설/.test(s) ? 1 : 0; };
+  for (const name of new Set(dropped.map(r => r.n))) {
+    const group = out.filter(r => !r.del && r.n === name && r.x.some(([s]) => cap(s)));
+    out = out.map(r => {
+      if (!group.includes(r)) return r;
+      const x = r.x.filter(([s]) => !cap(s) || group.length > cap(s));
+      const d = x.length || !r.d ? r.d : r.d.filter(s => s !== '개설 조건 추가').map(s => s === '개설 조건 바뀜' ? '개설 조건 없어짐' : s);
+      return { ...r, x, ...(d ? { d } : {}) };
+    });
+  }
+  return { rows: out, dropped };
+}
 function loadRows(rows) {
- ROWS = rows.map((r, i) => ({ ...r, id: i, k: r.n, sig: r.b + '|' + r.n + '|' + r.t.join(',') }));
+ const N = applyNotice(rows);
+ ROWS = N.rows.map((r, i) => ({ ...r, id: i, k: r.n, sig: sigOf(r) }));
  for (const g of [1, 2, 3]) {
   const map = new Map();
   SIG[g] = new Map(); DEAD[g] = new Map();
+  for (const r of N.dropped) if (r.g.includes(g)) DEAD[g].set(sigOf(r), r);   // 골라 둔 사람에게는 '없어져서 뺐어요' 알림
   for (const r of ROWS) {
     if (!r.g.includes(g)) continue;
-    if (isDropped(r)) { DEAD[g].set(r.sig, r); continue; }   // 골라 둔 사람에게는 '없어져서 뺐어요' 알림
     if (!map.has(r.b)) map.set(r.b, { rows: [], gone: [] });
     if (r.del) { map.get(r.b).gone.push(r); DEAD[g].set(r.sig, r); continue; }   // 수정본에서 '블록 삭제'된 행
     map.get(r.b).rows.push(r);
@@ -1226,7 +1253,7 @@ async function takeUpload(file, fromShared) {
     const out = await parseList(await file.arrayBuffer(), DATA.base || [], DATA.levels || {});
     const label = labelFromName(file.name);
     const from = $('label').textContent;
-    const diff = diffLists(ROWS, out.rows);          // 지금 화면에 있던 목록과 비교
+    const diff = diffLists(ROWS, applyNotice(out.rows).rows);   // 지금 화면에 있던 목록과 비교 (공지 반영 뒤끼리)
     upload = { name: file.name, label, at: new Date().toISOString(), rows: out.rows, diff, from };
     try { localStorage.setItem(UP_KEY, JSON.stringify(upload)); } catch (e) {}
     if (!fromShared) shareFile(file, label, upload.at);
